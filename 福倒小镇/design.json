@@ -1,0 +1,56 @@
+{
+  "title": "福倒小镇",
+  "couplet_right": "山河倒影千门雪",
+  "couplet_left": "天地回春一盏灯",
+  "banner": "福到人间",
+  "lake_char": "福",
+  "seed": 26,
+  "fireworks": [
+    {"pattern": "sphere", "pos": [-112, 212, 40], "radius": 24, "colors": ["shroomlight", "red_stained_glass"]},
+    {"pattern": "rose", "pos": [112, 206, 48], "radius": 26, "petals": 5, "colors": ["pearlescent_froglight", "magenta_stained_glass"]},
+    {"pattern": "rings", "pos": [-128, 170, -100], "radius": 22, "colors": ["ochre_froglight", "orange_stained_glass"]},
+    {"pattern": "sphere", "pos": [130, 226, -90], "radius": 24, "colors": ["sea_lantern", "light_blue_stained_glass"]},
+    {"pattern": "rose", "pos": [-40, 236, 118], "radius": 20, "petals": 7, "colors": ["ochre_froglight", "red_stained_glass"]},
+    {"pattern": "rings", "pos": [62, 196, 122], "radius": 18, "colors": ["verdant_froglight", "lime_stained_glass"]}
+  ],
+  "plots": {
+    "NE": {"name": "冰灯塔", "ops": [
+      {"op": "cylinder", "at": [0, 0, 0], "radius": 9, "height": 1, "block": "packed_ice"},
+      {"op": "cylinder", "at": [0, 1, 0], "radius": 6, "height": 6, "block": "blue_ice", "hollow": true},
+      {"op": "cylinder", "at": [0, 1, 0], "radius": 2, "height": 20, "block": "sea_lantern"},
+      {"op": "roof", "at": [0, 7, 0], "half": [6, 6], "overhang": 3, "block": "packed_ice"},
+      {"op": "cylinder", "at": [0, 11, 0], "radius": 4, "height": 5, "block": "light_blue_stained_glass", "hollow": true},
+      {"op": "roof", "at": [0, 16, 0], "half": [4, 4], "overhang": 3, "block": "packed_ice"},
+      {"op": "sphere", "at": [0, 23, 0], "radius": 2, "block": "sea_lantern"}]},
+    "NW": {"name": "走马灯", "ops": [
+      {"op": "cylinder", "at": [0, 0, 0], "radius": 9, "height": 1, "block": "polished_blackstone"},
+      {"op": "cylinder", "at": [0, 1, 0], "radius": 7, "height": 2, "block": "red_concrete"},
+      {"op": "cylinder", "at": [0, 3, 0], "radius": 6, "height": 12, "block": "orange_stained_glass", "hollow": true},
+      {"op": "cylinder", "at": [0, 3, 0], "radius": 3, "height": 12, "block": "shroomlight"},
+      {"op": "box", "from": [-6, 3, 0], "to": [-6, 14, 0], "block": "gold_block"},
+      {"op": "box", "from": [6, 3, 0], "to": [6, 14, 0], "block": "gold_block"},
+      {"op": "box", "from": [0, 3, -6], "to": [0, 14, -6], "block": "gold_block"},
+      {"op": "box", "from": [0, 3, 6], "to": [0, 14, 6], "block": "gold_block"},
+      {"op": "roof", "at": [0, 15, 0], "half": [6, 6], "overhang": 3, "block": "red_nether_bricks"},
+      {"op": "sphere", "at": [0, 22, 0], "radius": 2, "block": "gold_block"}]},
+    "SE": {"name": "守岁炉", "ops": [
+      {"op": "cylinder", "at": [0, 0, 0], "radius": 9, "height": 1, "block": "deepslate_tiles"},
+      {"op": "sphere", "at": [0, 6, 0], "radius": 6, "block": "waxed_oxidized_cut_copper", "hollow": true},
+      {"op": "sphere", "at": [0, 6, 0], "radius": 4, "block": "shroomlight"},
+      {"op": "box", "from": [-2, 4, 5], "to": [2, 8, 7], "block": "air"},
+      {"op": "cylinder", "at": [0, 11, 0], "radius": 4, "height": 2, "block": "waxed_oxidized_cut_copper", "hollow": true},
+      {"op": "set", "at": [0, 11, 0], "block": "campfire[signal_fire=true,lit=true]"},
+      {"op": "box", "from": [-6, 1, 0], "to": [-6, 5, 0], "block": "gold_block"},
+      {"op": "box", "from": [6, 1, 0], "to": [6, 5, 0], "block": "gold_block"}]},
+    "SW": {"name": "梅影亭", "ops": [
+      {"op": "cylinder", "at": [0, 0, 0], "radius": 9, "height": 1, "block": "smooth_quartz"},
+      {"op": "box", "from": [-5, 1, -5], "to": [-5, 8, -5], "block": "stripped_mangrove_log"},
+      {"op": "box", "from": [5, 1, -5], "to": [5, 8, -5], "block": "stripped_mangrove_log"},
+      {"op": "box", "from": [-5, 1, 5], "to": [-5, 8, 5], "block": "stripped_mangrove_log"},
+      {"op": "box", "from": [5, 1, 5], "to": [5, 8, 5], "block": "stripped_mangrove_log"},
+      {"op": "roof", "at": [0, 9, 0], "half": [5, 5], "overhang": 4, "block": "deepslate_tiles"},
+      {"op": "line", "from": [0, 1, 0], "to": [2, 6, 1], "block": "dark_oak_wood"},
+      {"op": "sphere", "at": [2, 6, 1], "radius": 2, "block": "cherry_leaves[persistent=true]"},
+      {"op": "sphere", "at": [0, 18, 0], "radius": 1, "block": "ochre_froglight"}]}
+  }
+}

@@ -1,0 +1,4 @@
+build/
+blocks.json
+design.backup.json
+__pycache__/
