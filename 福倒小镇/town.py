@@ -83,10 +83,10 @@ class Blueprint(dict):
              cap=None, rng=random):
         """飞檐屋顶：高度是「到檐边距离」的凸函数（越往上越陡），檐角再翘起来。"""
         X, Z = half[0] + over, half[1] + over
-        slab = {"deepslate_tiles": "deepslate_tile_slab", "waxed_cut_copper": "waxed_cut_copper_slab",
+        slab = {"deepslate_tiles": "deepslate_tile_slab", "dark_oak_planks": "dark_oak_slab", "waxed_cut_copper": "waxed_cut_copper_slab",
                 "red_nether_bricks": "red_nether_brick_slab", "resin_bricks": "resin_brick_slab",
                 "waxed_oxidized_cut_copper": "waxed_oxidized_cut_copper_slab"}.get(props(block)[0])
-        h = {}
+        h = {}; phase = rng.random()*6.28
         for x in range(-X, X + 1):
             for z in range(-Z, Z + 1):
                 d = min(X - abs(x), Z - abs(z))
@@ -112,7 +112,8 @@ class Blueprint(dict):
             p = (at[0] + x, at[1] + yt, at[2] + z)
             if full:
                 self[p] = mat
-                if not (trim and edge) and rng.random() < snow:
+                patch = .5 + .25*math.sin(x*.55 + phase) + .25*math.sin(z*.6 + x*.25 + phase*2)
+                if not (trim and edge) and patch < snow*1.05 - .1:
                     self[p[0], p[1] + 1, p[2]] = f"snow[layers={rng.randint(1, 3)}]"
             else:
                 self[p] = slab + "[type=bottom]"
@@ -374,7 +375,7 @@ def sky(w, d, rng, isles):
     for _ in range(40):                      # 散灯要少，并且让开六座岛
         a, r = rng.random()*2*math.pi, rng.uniform(70, 165)
         p = round(r*math.cos(a)), rng.randint(125, 255), round(r*math.sin(a))
-        if all(math.hypot(p[0] - c[0], p[2] - c[2]) > 27 or not -24 < p[1] - c[1] < 46 for c in isles): w.stamp(lamp, *p, keep=True)
+        if all(math.hypot(p[0] - c[0], p[2] - c[2]) > 40 or not -34 < p[1] - c[1] < 82 for c in isles): w.stamp(lamp, *p, keep=True)
     G = math.pi*(3 - math.sqrt(5))           # 黄金角：让弹幕均匀铺满球面
     for fw in d["fireworks"]:
         X, Y, Z = fw["pos"]; R = fw["radius"]; core, tail = fw["colors"]; pts = []
@@ -444,7 +445,7 @@ def house(W, D, floors, rng, shop=False):
         over = 3
         X, Z = w_ + over, d_ + over
         if last:
-            h = b.roof((0, y + 6, 0), (w_, d_), over, "deepslate_tiles", None, .85, rise=.95, rng=rng)
+            h = b.roof((0, y + 6, 0), (w_, d_), over, "deepslate_tiles", None, .8, rise=1.3, rng=rng)
             m = max(h.values()); ry = y + 7 + int(m)
             L = max(0, X - Z)
             b.box((-L - 1, ry, 0), (L + 1, ry, 0), "polished_blackstone_bricks")
@@ -735,10 +736,10 @@ def egg(w):
         F[f"see{n}"] = [f"tag @s add fudao.{n}", "title @s times 10 40 20", 'title @s subtitle ""',
                         'title @s title {"text":"%s","color":"gold"}' % s["name"], "function fudao:count"]
         x, y, z = s["c"]
-        tick.append(f"execute positioned {x} {y} {z} as @a[distance=..24,tag=!fudao.{n}] at @s run function fudao:see{n}")
+        tick.append(f"execute positioned {x} {y} {z} as @a[distance=..36,tag=!fudao.{n}] at @s run function fudao:see{n}")
     F["go0"] = [f"tp @s 0 {GROUND + 1} 6 180 -20"]
     x, y, z = I[4]["c"]                       # 隙间在南北朝向的岛上，贴近裂口就会被带走
-    tick.append(f"execute as @a[x={x - 5},y={y + 1},z={z - 1},dx=10,dy=24,dz=1] run function fudao:go6")
+    tick.append(f"execute as @a[x={x - 6},y={y + 3},z={z - 6},dx=12,dy=30,dz=6] run function fudao:go6")
     F["count"] = ["scoreboard players set @s fudao 0"] + [f"execute if entity @s[tag=fudao.{n}] run scoreboard players add @s fudao 1" for n in range(1, 7)]
     F["count"] += ['title @s actionbar ["",' + ",".join('{"text":"%s"}' % "·" for _ in ()) + '{"score":{"name":"@s","objective":"fudao"},"color":"gold"},{"text":" / 6"}]',
                    "execute if score @s fudao matches 6 run schedule function fudao:moon 80t"]

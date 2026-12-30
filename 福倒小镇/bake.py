@@ -124,12 +124,12 @@ def test_egg(cmd, wait, log):
     for i in range(6):
         x, y, z = islands.center(i); n = i + 1
         cmd(f"{A} run function fudao:go{n}",
-            f"{A} if entity @s[x={x},y={y},z={z},distance=..24] unless block ~ ~-1 ~ minecraft:air if block ~ ~ ~ minecraft:air if block ~ ~1 ~ minecraft:air run say LAND{n}",
+            f"{A} if entity @s[x={x},y={y},z={z},distance=..36] unless block ~ ~-1 ~ minecraft:air if block ~ ~ ~ minecraft:air if block ~ ~1 ~ minecraft:air run say LAND{n}",
             f"{A} run function fudao:see{n}")
-        lx, lz = islands.turn(3, 11, islands.SPEC[i][3]); cmd(f"execute if data block {x+lx} {y+1} {z+lz} front_text.messages[0].text run say SIGN{n}")
+        lx, lz = islands.turn(*islands.SIGN, islands.SPEC[i][3]); cmd(f"execute if data block {x+lx} {y+1} {z+lz} front_text.messages[0].text run say SIGN{n}")
     x, y, z = islands.center(4)
     cmd("execute if score @e[tag=probe,limit=1] fudao matches 6 run say COUNT6",
-        f"tp @e[tag=probe] {x} {y+2} {z+.5}", f"execute if entity @e[tag=probe,x={x-5},y={y+1},z={z-1},dx=10,dy=24,dz=1] run say GAPBOX",
+        f"tp @e[tag=probe] {x+.5} {y+4} {z+.5}", f"execute if entity @e[tag=probe,x={x-6},y={y+3},z={z-6},dx=12,dy=30,dz=6] run say GAPBOX",
         "execute if data block 3 64 7 front_text.messages[0].click_event run say START",
         "function fudao:moon", "time query minecraft:moon", "function fudao:reset", "time query minecraft:moon", "say EGG_DONE")
     wait("EGG_DONE", 20); t = log.read_text(errors="replace")

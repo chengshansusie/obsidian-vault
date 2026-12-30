@@ -6,8 +6,8 @@
   "lake_char": "福",
   "seed": 26,
   "fireworks": [
-    {"pattern": "sphere", "pos": [-112, 212, 40], "radius": 24, "colors": ["shroomlight", "red_stained_glass"]},
-    {"pattern": "rose", "pos": [112, 206, 48], "radius": 26, "petals": 5, "colors": ["pearlescent_froglight", "magenta_stained_glass"]},
+    {"pattern": "sphere", "pos": [-108, 228, 70], "radius": 24, "colors": ["shroomlight", "red_stained_glass"]},
+    {"pattern": "rose", "pos": [108, 216, 62], "radius": 26, "petals": 5, "colors": ["pearlescent_froglight", "magenta_stained_glass"]},
     {"pattern": "rings", "pos": [-128, 170, -100], "radius": 22, "colors": ["ochre_froglight", "orange_stained_glass"]},
     {"pattern": "sphere", "pos": [130, 226, -90], "radius": 24, "colors": ["sea_lantern", "light_blue_stained_glass"]}
   ],
