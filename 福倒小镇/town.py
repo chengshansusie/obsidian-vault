@@ -2,6 +2,7 @@
 import argparse, gzip, json, math, random, re, shutil, struct
 from pathlib import Path
 import numpy as np
+import islands
 from PIL import Image, ImageDraw, ImageFont
 
 HERE = Path(__file__).parent
@@ -30,6 +31,8 @@ def rot_state(s, q):
     n, p = props(s)
     if p.get("facing") in FACES:
         p["facing"] = FACES[(FACES.index(p["facing"]) + q) % 4]
+    if q % 2 and p.get("shape") in ("north_south", "east_west"):
+        p["shape"] = "east_west" if p["shape"] == "north_south" else "north_south"
     if q % 2 and p.get("axis") in ("x", "z"):
         p["axis"] = "z" if p["axis"] == "x" else "x"
     return join(n, p)
@@ -360,7 +363,7 @@ def blossom(w, x, y, z, r, rng):
                           "pearlescent_froglight" if q < .05 else "pink_wool" if q < .15 else "cherry_leaves[persistent=true]", True)
 
 
-def sky(w, d, rng):
+def sky(w, d, rng, isles):
     lamp = Blueprint()
     lamp.box((-1, 0, -1), (1, 3, 1), "orange_stained_glass"); lamp.box((0, 0, 0), (0, 2, 0), "shroomlight")
     lamp.box((-1, 3, -1), (1, 3, 1), "red_stained_glass")
@@ -368,9 +371,10 @@ def sky(w, d, rng):
         f = (k // 2) / 37; a = f*4.2*math.pi + (k % 2)*math.pi
         r = 52 - 10*f + 3*math.sin(9*f)
         w.stamp(lamp, round(r*math.cos(a)), round(70 + 172*f), round(r*math.sin(a)), keep=True)
-    for _ in range(80):
+    for _ in range(40):                      # 散灯要少，并且让开六座岛
         a, r = rng.random()*2*math.pi, rng.uniform(70, 165)
-        w.stamp(lamp, round(r*math.cos(a)), rng.randint(125, 255), round(r*math.sin(a)), keep=True)
+        p = round(r*math.cos(a)), rng.randint(125, 255), round(r*math.sin(a))
+        if all(math.hypot(p[0] - c[0], p[2] - c[2]) > 27 or not -24 < p[1] - c[1] < 46 for c in isles): w.stamp(lamp, *p, keep=True)
     G = math.pi*(3 - math.sqrt(5))           # 黄金角：让弹幕均匀铺满球面
     for fw in d["fireworks"]:
         X, Y, Z = fw["pos"]; R = fw["radius"]; core, tail = fw["colors"]; pts = []
@@ -432,7 +436,7 @@ def house(W, D, floors, rng, shop=False):
             b[x, y + 5, 0] = "shroomlight"; b[x, y + 5, d_ - 2] = "shroomlight"
         if f == 0:
             b.box((-1, 1, D), (1, 4, D), "air") if W % 4 else b.box((-1, 1, D), (1, 3, D), "air")
-            b[0, 4, D + 1] = "red_wall_banner[facing=south]"
+            b[0, 5 if W % 4 else 4, D + 1] = "red_wall_banner[facing=south]"
             for s in (-2, 2):
                 b[s, 4, D + 1] = "red_wall_banner[facing=south]"; b[s, 3, D] = "red_concrete"; b[s, 2, D] = "red_concrete"; b[s, 1, D] = "red_concrete"; b[s, 4, D] = "red_concrete"
             b[0, 0, D + 2] = "stone_brick_slab[type=top]"
@@ -456,10 +460,16 @@ def house(W, D, floors, rng, shop=False):
                 if ys:
                     b[x, ys[0] - 1, z] = "iron_chain[axis=y]"; b[x, ys[0] - 2, z] = "lantern[hanging=true]"
         y += 6
+    # 屋里：一桌年夜饭，椅子拉开着；靠墙是年货
+    for x in (-1, 0, 1): b[x, 1, -D + 2] = "dark_oak_slab[type=top]"
+    b[0, 2, -D + 2] = "red_candle[candles=3,lit=true]"; b[-1, 2, -D + 2] = "cake"
+    b[-2, 1, -D + 2] = "spruce_stairs[facing=west]"; b[2, 1, -D + 2] = "spruce_stairs[facing=east]"
+    b[-W + 1, 1, -D + 1] = "barrel[facing=up]"; b[W - 1, 1, -D + 1] = rng.choice(["decorated_pot", "bookshelf", "red_wool"])
     if shop:                                  # 年货摊
         for x in range(-W, W + 1):
             for z in range(D + 1, D + 4):
                 b[x, 5 if z < D + 3 else 4, z] = "red_wool" if x % 2 else "yellow_wool"
+        b.box((-W, -9, D + 2), (W, 0, D + 3), "stone_bricks"); b.box((-W, 1, D + 2), (W, 3, D + 3), "air")
         for x in (-W, W): b.box((x, 1, D + 3), (x, 3, D + 3), "spruce_fence")
         for x in range(-W + 1, W, 2):
             if abs(x) > 1: b[x, 1, D + 2] = rng.choice(["barrel", "melon", "hay_block", "pumpkin", "red_wool", "cake"])
@@ -656,7 +666,8 @@ def build(d):
     moon(w, rng); tip = landmark(w, rng); n = town(w, d, H, street, rng)
     gate(w, d["banner"], rng)
     scroll(w, 118, -72, d["couplet_right"]); scroll(w, -118, -72, d["couplet_left"])
-    sky(w, d, rng)
+    isles = islands.place(w, Blueprint)
+    sky(w, d, rng, isles)
     for y in range(GROUND + 1, tip): w.set(0, y, 0, "end_rod[facing=up]", True)
     print(f"房屋 {n[0]}+3 座, 雪松 {n[1]} 棵, 塔尖 y={tip}, 方块 {np.count_nonzero(w.a):,}, 状态 {len(w.pal)} 种")
     return w
@@ -705,7 +716,47 @@ def pack(root):
     return fn
 
 
-def functions(fn):
+START = (3, GROUND + 1, 7)                    # 湖心台上的第一块木牌
+
+
+def sign(pos, rot, l1, l2, hint, cmd):
+    t = lambda s, c, e="": '{text:"%s",color:"%s"%s}' % (s, c, e)
+    ev = ',click_event:{action:"run_command",command:"%s"}' % cmd if cmd else ""
+    msg = ",".join([t(l1, "white", ev), t(l2, "white"), t("", "white"), t(hint, "gold")])
+    return "setblock %d %d %d minecraft:spruce_sign[rotation=%d]{is_waxed:1b,front_text:{has_glowing_text:1b,color:\"black\",messages:[%s]}}" % (*pos, rot, msg)
+
+
+def egg(w):
+    """六岛彩蛋：到过就记下一个字；六字集齐，真的月亮回到天上。"""
+    F = {}; I = w.isles; tick = []
+    for i, s in enumerate(I):
+        n = i + 1; x, y, z = s["land"]
+        F[f"go{n}"] = [f"tp @s {x} {y} {z} {s['yaw']} -8", "execute at @s run playsound minecraft:block.amethyst_block.chime master @s ~ ~ ~ 1 0.8"]
+        F[f"see{n}"] = [f"tag @s add fudao.{n}", "title @s times 10 40 20", 'title @s subtitle ""',
+                        'title @s title {"text":"%s","color":"gold"}' % s["name"], "function fudao:count"]
+        x, y, z = s["c"]
+        tick.append(f"execute positioned {x} {y} {z} as @a[distance=..24,tag=!fudao.{n}] at @s run function fudao:see{n}")
+    F["go0"] = [f"tp @s 0 {GROUND + 1} 6 180 -20"]
+    x, y, z = I[4]["c"]                       # 隙间在南北朝向的岛上，贴近裂口就会被带走
+    tick.append(f"execute as @a[x={x - 5},y={y + 1},z={z - 1},dx=10,dy=24,dz=1] run function fudao:go6")
+    F["count"] = ["scoreboard players set @s fudao 0"] + [f"execute if entity @s[tag=fudao.{n}] run scoreboard players add @s fudao 1" for n in range(1, 7)]
+    F["count"] += ['title @s actionbar ["",' + ",".join('{"text":"%s"}' % "·" for _ in ()) + '{"score":{"name":"@s","objective":"fudao"},"color":"gold"},{"text":" / 6"}]',
+                   "execute if score @s fudao matches 6 run schedule function fudao:moon 80t"]
+    F["moon"] = ["time set 18000", "title @a times 20 100 40", 'title @a subtitle {"text":"抬头看","color":"gray"}',
+                 'title @a title {"text":"%s","color":"gold"}' % "".join(s["name"] for s in I), "execute as @a at @s run playsound minecraft:block.bell.resonate master @s ~ ~ ~ 1 0.7"]
+    F["reset"] = [f"tag @a remove fudao.{n}" for n in range(1, 7)] + ["time set 114000"]
+    return F, tick
+
+
+def signs(w):
+    out = [sign(START, 0, "旧岁散成了", "六座岛", "点一下 · 去看", "function fudao:go1")]
+    for pos, rot, i in w.signs:
+        hint, cmd = ("走进去", "") if i == 4 else ("点一下 · 回湖心", "function fudao:go0") if i == 5 else ("点一下 · 往前", f"function fudao:go{i + 2}")
+        out.append(sign(pos, rot, *w.isles[i]["words"], hint, cmd))
+    return out
+
+
+def functions(fn, w):
     F = {
      "load": ["scoreboard objectives add fudao dummy", "execute unless score snow fudao matches 0..1 run scoreboard players set snow fudao 1"],
      "tick": ["execute if score snow fudao matches 1 at @a run particle minecraft:snowflake ~ ~10 ~ 22 9 22 0.01 14 force",
@@ -724,12 +775,13 @@ def functions(fn):
         c = rng.sample(cols, 2); sh = rng.choice(["large_ball", "burst", "star", "small_ball"])
         for t in (400 - i*10, 200 - i*10):
             F["show"].append(f"execute if score show fudao matches {t - 1} run summon minecraft:firework_rocket {x} 80 {z} {{LifeTime:{rng.randint(28, 44)},FireworksItem:{{id:\"minecraft:firework_rocket\",count:1,components:{{\"minecraft:fireworks\":{{explosions:[{{shape:\"{sh}\",colors:[I;{c[0]}],fade_colors:[I;{c[1]}],has_trail:true,has_twinkle:true}}]}}}}}}}}")
+    E, t = egg(w); F.update(E); F["tick"] += t
     for k, v in F.items(): (fn/f"{k}.mcfunction").write_text("\n".join(v) + "\n")
 
 
 def export(w, out):
     shutil.rmtree(out, ignore_errors=True)
-    functions(pack(out/"fudao"))                 # 随存档走的互动包
+    functions(pack(out/"fudao"), w)                 # 随存档走的互动包
     fn = pack(out/"fudao_build")                  # 只在烘焙存档时用
     shutil.rmtree(out/"fudao_build/data/minecraft")
     st = out/"fudao_build/data/fudao/structure"; st.mkdir(parents=True); place = []
@@ -741,7 +793,7 @@ def export(w, out):
                     n = f"p{x//48}_{y//48}_{z//48}"; (st/f"{n}.nbt").write_bytes(structure(a, w.pal))
                     place.append(f"place template fudao:{n} {x - HALF} {y + Y0} {z - HALF}")
     # 放两遍：第一遍时灯笼的挂点可能还在隔壁没放下的结构里
-    (fn/"build.mcfunction").write_text("\n".join(place * 2) + "\n")
+    (fn/"build.mcfunction").write_text("\n".join(place * 2 + signs(w)) + "\n")
     np.savez_compressed(out/"world.npz", a=w.a, pal=np.array(w.pal))
     print(f"结构 {len(place)} 块 -> {out}")
 

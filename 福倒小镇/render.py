@@ -6,21 +6,22 @@ from numba import njit, prange
 from PIL import Image
 from town import props
 
-GLOW = {"shroomlight": (1, .55, .22), "ochre_froglight": (1, .8, .42), "pearlescent_froglight": (1, .6, .85), "verdant_froglight": (.6, 1, .6),
+GLOW = {"soul_lantern": (.3, .75, .85), "redstone_lamp": (1, .7, .4), "red_candle": (1, .6, .25), "shroomlight": (1, .55, .22), "ochre_froglight": (1, .8, .42), "pearlescent_froglight": (1, .6, .85), "verdant_froglight": (.6, 1, .6),
         "sea_lantern": (.7, .92, 1), "lantern": (1, .62, .25), "campfire": (1, .5, .2), "end_rod": (1, .92, .8)}
 
 
 def tables(pal, tex):
     n = len(pal); col = np.zeros((n, 3), np.float32); em = np.zeros((n, 3), np.float32)
     kind = np.ones(n, np.uint8); box = np.tile(np.array([0, 0, 0, 1, 1, 1], np.float32), (n, 1))
-    alias = {"smooth_quartz": "quartz_block_bottom", "snow_block": "snow", "snow": "snow", "water": "water_still", "campfire": "campfire_log_lit", "cake": "cake_top"}
+    alias = {"smooth_quartz": "quartz_block_bottom", "snow_block": "snow", "snow": "snow", "water": "water_still", "campfire": "campfire_log_lit", "cake": "cake_top", "bamboo": "bamboo_stalk", "grass_block": "moss_block", "redstone_lamp": "redstone_lamp_on", "short_grass": "moss_block", "pink_petals": "pink_petals", "cherry_wood": "cherry_log", "smooth_stone": "smooth_stone", "decorated_pot": "terracotta"}
     for i, s in enumerate(pal):
         if i == 0: kind[0] = 0; continue
+        if s.startswith("light["): kind[i] = 0; em[i] = int(s[12:-1])/15*np.array([.8, .7, .55]); continue
         name, p = props(s); base = name
-        for a, b in (("quartz_slab", "quartz_block_top"), ("waxed_", ""), ("_slab", ""), ("_fence", "_planks"), ("_wall_banner", "_wool"), ("_carpet", "_wool"), ("dark_oak_wood", "dark_oak_log")):
+        for a, b in (("quartz_slab", "quartz_block_top"), ("waxed_", ""), ("_slab", ""), ("_stairs", ""), ("_fence", "_planks"), ("_wall_banner", "_wool"), ("_carpet", "_wool"), ("dark_oak_wood", "dark_oak_log")):
             base = base.replace(a, b)
-        base = re.sub(r"_wall$", "", base)
-        cand = [alias.get(name, base), base, base + "s", base.replace("brick", "bricks"), base.replace("tile", "tiles"), base + "_top", base + "_side", base + "_front"]
+        base = re.sub(r"_wall$", "", base).replace("pale_oak_wood", "pale_oak_log")
+        cand = [alias.get(name, base), base, base + "s", base.replace("brick", "bricks"), base.replace("tile", "tiles"), base + "_planks", base + "_top", base + "_side", base + "_front"]
         f = next((tex/f"{c}.png" for c in cand if (tex/f"{c}.png").exists()), None)
         if f is None: print("无材质", s); col[i] = .5
         else:
@@ -34,11 +35,14 @@ def tables(pal, tex):
         b = box[i]
         if "_slab" in name: b[:] = (0, .5, 0, 1, 1, 1) if p.get("type") == "top" else (0, 0, 0, 1, .5, 1)
         elif name == "snow": b[4] = int(p["layers"])/8
-        elif name in ("lantern",): b[:] = (.3, .0, .3, .7, .6, .7)
+        elif name in ("lantern", "soul_lantern", "bell", "red_candle"): b[:] = (.3, .0, .3, .7, .6, .7)
         elif name in ("iron_chain", "end_rod"): b[:] = {"x": (0, .42, .42, 1, .58, .58), "z": (.42, .42, 0, .58, .58, 1)}.get(p.get("axis"), (.42, 0, .42, .58, 1, .58))
         elif "fence" in name or name.endswith("_wall"): b[:] = (.33, 0, .33, .67, 1, .67)
         elif "banner" in name: b[:] = (.1, -0., .0, .9, 1, .15)
-        elif "carpet" in name or name == "lily_pad": b[4] = .07
+        elif "carpet" in name or name in ("lily_pad", "pink_petals", "rail"): b[4] = .07
+        elif name in ("bamboo", "short_grass", "azure_bluet"): b[:] = (.38, 0, .38, .62, 1 if name == "bamboo" else .5, .62)
+        elif name == "lightning_rod":
+            b[:] = {"u": (.42, 0, .42, .58, 1, .58), "d": (.42, 0, .42, .58, 1, .58), "n": (.42, .42, 0, .58, .58, 1), "s": (.42, .42, 0, .58, .58, 1)}.get(p["facing"][0], (0, .42, .42, 1, .58, .58))
     return col, em, kind, box
 
 
@@ -164,8 +168,13 @@ def blur(a, r):
 
 
 VIEWS = {"hero": ((14, 92, 122), (0, 128, -10), 80), "aerial": ((190, 235, 235), (0, 110, 0), 62), "top": ((0, 330, 1), (0, 60, 0), 55),
-         "bridge": ((3, 67, 60), (0, 118, 0), 88), "street": ((3, 71, 119), (0, 104, 0), 80), "gate": ((0, 74, 205), (0, 118, 60), 75),
+         "bridge": ((3, 67, 60), (0, 118, 0), 88), "street": ((3, 71, 119), (0, 104, 0), 80), "sky": ((18, 96, 150), (0, 142, -10), 88), "gate": ((0, 74, 205), (0, 118, 60), 75),
          "town": ((-58, 88, 58), (-110, 72, 20), 70), "close": ((60, 120, 75), (0, 132, 0), 60), "under": ((22, 66, 40), (0, 140, -4), 85), "lake": ((-14, 80, 72), (0, 96, 0), 100), "north": ((0, 122, -104), (0, 84, 14), 80), "west": ((-90, 100, 100), (30, 118, -30), 75)}
+
+import islands
+for _i, _s in enumerate(islands.SPEC):       # 每座岛一个近景机位 i1..i6
+    _c = islands.center(_i); _x, _z = islands.turn(*((28, 17) if _i == 2 else (12, 31)), _s[3])
+    VIEWS[f"i{_i + 1}"] = ((_c[0] + _x, _c[1] + 13, _c[2] + _z), (_c[0], _c[1] + 10, _c[2]), 64)
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(); p.add_argument("npz"); p.add_argument("tex", type=Path); p.add_argument("out", type=Path)

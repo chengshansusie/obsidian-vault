@@ -9,9 +9,7 @@
     {"pattern": "sphere", "pos": [-112, 212, 40], "radius": 24, "colors": ["shroomlight", "red_stained_glass"]},
     {"pattern": "rose", "pos": [112, 206, 48], "radius": 26, "petals": 5, "colors": ["pearlescent_froglight", "magenta_stained_glass"]},
     {"pattern": "rings", "pos": [-128, 170, -100], "radius": 22, "colors": ["ochre_froglight", "orange_stained_glass"]},
-    {"pattern": "sphere", "pos": [130, 226, -90], "radius": 24, "colors": ["sea_lantern", "light_blue_stained_glass"]},
-    {"pattern": "rose", "pos": [-40, 236, 118], "radius": 20, "petals": 7, "colors": ["ochre_froglight", "red_stained_glass"]},
-    {"pattern": "rings", "pos": [62, 196, 122], "radius": 18, "colors": ["verdant_froglight", "lime_stained_glass"]}
+    {"pattern": "sphere", "pos": [130, 226, -90], "radius": 24, "colors": ["sea_lantern", "light_blue_stained_glass"]}
   ],
   "plots": {
     "NE": {"name": "冰灯塔", "ops": [

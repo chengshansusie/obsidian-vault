@@ -107,12 +107,34 @@ def main():
         cmd(f"execute if score show fudao matches 0 if block {fx} 58 {fz} minecraft:gold_block run say FU_OFF"); time.sleep(.5)
         if "FU_OFF" in log.read_text(errors="replace"): break
     wait("FU_OFF", 1)
+    test_egg(cmd, wait, log)
     cmd("kill @e[type=!minecraft:player]", 'datapack disable "file/fudao_build"', "forceload remove all", "save-all flush"); wait("Saved the game", 90); cmd("stop"); s.wait(60)
     err = [l for l in log.read_text(errors="replace").splitlines() if re.search(r"ERROR|HERE\]|Failed|Couldn't|Unknown|Incomplete|Incorrect", l)]
     print("日志异常:", err or "无")
     total, seen, bad = verify(W/"world/dimensions/minecraft/overworld/region", g)
     print(f"回读核对: 设计 {total:,} 块, 已核对 {seen:,} 块, 不一致 {sum(bad.values())}"); [print("  ", v, k) for k, v in sorted(bad.items(), key=lambda t: -t[1])[:15]]
     finish(W/"world", q.build)
+
+
+def test_egg(cmd, wait, log):
+    """没有客户端，就让盔甲架替玩家走一遍六座岛。"""
+    import islands
+    A = "execute as @e[tag=probe] at @s"; O = "#fudao_ok"
+    cmd("summon minecraft:armor_stand 0 70 0 {Tags:[probe],NoGravity:1b}")
+    for i in range(6):
+        x, y, z = islands.center(i); n = i + 1
+        cmd(f"{A} run function fudao:go{n}",
+            f"{A} if entity @s[x={x},y={y},z={z},distance=..24] unless block ~ ~-1 ~ minecraft:air if block ~ ~ ~ minecraft:air if block ~ ~1 ~ minecraft:air run say LAND{n}",
+            f"{A} run function fudao:see{n}")
+        lx, lz = islands.turn(3, 11, islands.SPEC[i][3]); cmd(f"execute if data block {x+lx} {y+1} {z+lz} front_text.messages[0].text run say SIGN{n}")
+    x, y, z = islands.center(4)
+    cmd("execute if score @e[tag=probe,limit=1] fudao matches 6 run say COUNT6",
+        f"tp @e[tag=probe] {x} {y+2} {z+.5}", f"execute if entity @e[tag=probe,x={x-5},y={y+1},z={z-1},dx=10,dy=24,dz=1] run say GAPBOX",
+        "execute if data block 3 64 7 front_text.messages[0].click_event run say START",
+        "function fudao:moon", "time query minecraft:moon", "function fudao:reset", "time query minecraft:moon", "say EGG_DONE")
+    wait("EGG_DONE", 20); t = log.read_text(errors="replace")
+    miss = [k for k in [f"LAND{n}" for n in range(1, 7)] + [f"SIGN{n}" for n in range(1, 7)] + ["COUNT6", "GAPBOX", "START"] if f"] {k}\n" not in t]
+    print("彩蛋链路:", f"未通过 {miss}" if miss else "15 项全过")
 
 
 def finish(world, out):
