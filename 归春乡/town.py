@@ -2,8 +2,8 @@
 import argparse, gzip, json, math, random, re, shutil, struct
 from pathlib import Path
 import numpy as np
-import arch
 import islands
+import village
 from PIL import Image, ImageDraw, ImageFont
 
 HERE = Path(__file__).parent
@@ -126,6 +126,7 @@ class World:
     def __init__(self):
         self.a = np.zeros((2 * HALF, NY, 2 * HALF), np.uint16)
         self.pal, self.idx = ["air"], {"air": 0}
+        self.doors = []                                    # 每户院门 (x, y, z, dx, dz)，出图时找机位用
 
     def id(self, s):
         if s not in self.idx:
@@ -442,7 +443,7 @@ def house(W, D, floors, rng, shop=False):
             m = max(h.values()); ry = y + 7 + int(m)
             L = max(0, X - Z)
             b.box((-L - 1, ry, 0), (L + 1, ry, 0), "polished_blackstone_bricks")
-            for s in (-1, 1): b[s*(L + 2), ry, 0] = "polished_blackstone_bricks"; b[s*(L + 2), ry + 1, 0] = "gold_block"
+            for s in (-1, 1): b[s*(L + 2), ry, 0] = "polished_blackstone_bricks"; b[s*(L + 2), ry + 1, 0] = "polished_blackstone_brick_wall"
         else:
             b.roof((0, y + 5, 0), (w_, d_), over, "deepslate_tiles", None, .8, rise=.55, rng=rng)
             y2 = y + 6
@@ -478,97 +479,7 @@ def garland(w, p, q, y0, y1, sag=4):
         y = round(y0 + (y1-y0)*f - sag*4*f*(1-f))
         w.set(x, y, z, f"iron_chain[axis={ax}]", True)
         if i % 3 == 1:
-            w.set(x, y, z, "red_wool"); w.set(x, y - 1, z, "lantern[hanging=true]", True)
-
-
-def gate(w, rng):
-    """五楼六柱的彩绘牌楼：没有字，靠斗拱、彩画和层层屋檐说话。"""
-    b = Blueprint(); ph = rng.random()*9; sn = lambda x, z: max(0, .5 + .5*math.sin(x*.45 + ph)*math.cos(z*.8 + x*.2) - .35)
-    def bay(cx, half, beam, over):
-        """一间：上下两道彩画额枋，中间镂空花板，上面斗拱托屋顶。"""
-        for x in range(-half, half + 1):
-            f = abs(x)/half
-            for y, k in ((beam, 0), (beam + 6, 1)):
-                m = "gold_block" if abs(x) == half or .55 < f < .62 else "blue_concrete" if f < .55 and (x + k) % 6 else "gold_block" if f < .55 else "cyan_concrete"
-                b.box((cx + x, y, -1), (cx + x, y, 1), "gold_block"); b.box((cx + x, y + 1, -1), (cx + x, y + 1, 1), m); b.box((cx + x, y + 2, -1), (cx + x, y + 2, 1), "gold_block" if abs(x) % 4 == 0 else "blue_terracotta" if f < .6 else "green_terracotta")
-            for y in range(beam + 3, beam + 6): b[cx + x, y, 0] = "gold_block" if (x + y) % 3 == 0 else "red_stained_glass" if (x - y) % 3 else "gold_block"
-            for s_ in (-1, 1): b[cx + x, beam + 4, s_] = "air"
-        arch.dougong(b, cx, beam + 9, 0, half, 1); arch.dougong(b, cx, beam + 11, 0, half + 1, 2)
-        for x in range(-half, half + 1): b.box((cx + x, beam + 10, -1), (cx + x, beam + 10, 1), "red_concrete")
-        return arch.xieshan(b, cx, beam + 12, 0, half + 1, 2, over, half + 1, "waxed_cut_copper", "gold_block", rise=.62, lift=3.4, snow=sn, wall="red_concrete")
-    cols = ((9, 24), (24, 17), (37, 11))
-    for x, h in cols:
-        for s in (-1, 1):
-            b.box((s*x - 2, -6, -3), (s*x + 2, 1, 3), "polished_diorite"); b.box((s*x - 2, 2, -3), (s*x + 2, 2, 3), "chiseled_stone_bricks"); b.box((s*x - 1, 3, -2), (s*x + 1, 4, 2), "polished_diorite")   # 夹杆石
-            b.box((s*x - 1, 5, -1), (s*x + 1, h + 9, 1), "red_concrete")
-            for k in (-1, 1):
-                b[s*x + k, 5, 2] = b[s*x + k, 5, -2] = "gold_block"
-                for y in range(6, h - 2): b[s*x + k, y, -1] = b[s*x + k, y, 1] = "red_nether_bricks" if y % 6 else "gold_block"      # 柱棱
-    bay(-30, 6, 11, 4); bay(30, 6, 11, 4); bay(-16, 7, 17, 4); bay(16, 7, 17, 4); r = bay(0, 9, 24, 5)
-    # 正脊当中的宝珠与火焰，檐下一排大红宫灯
-    b.sphere((0, r + 4, 0), 2, "ochre_froglight"); b.box((0, r + 7, 0), (0, r + 8, 0), "gold_block")
-    for s in (-1, 1): b[s*3, r + 3, 0] = b[s*3, r + 4, 0] = b[s*4, r + 2, 0] = "gold_block"
-    for x, y, q in ((0, 17, 3), (-5, 19, 2), (5, 19, 2), (-16, 11, 2), (16, 11, 2), (-30, 6, 2), (30, 6, 2)):
-        b.sphere((x, y, 0), q, "red_stained_glass", True); b.sphere((x, y, 0), q - 1, "shroomlight"); b[x, y + q, 0] = b[x, y - q, 0] = "gold_block"
-        for i in range(-q, q + 1): k = round(math.sqrt(q*q - i*i)); b[x + k, y + i, 0] = b[x - k, y + i, 0] = b[x, y + i, k] = b[x, y + i, -k] = "red_concrete"
-        for y2 in range(y + q + 1, y + 9):
-            if (x, y2, 0) in b: break
-            b[x, y2, 0] = "iron_chain[axis=y]"
-        for k in range(1, q + 2): b[x, y - q - k, 0] = "red_wool"
-    for x, y in ((0, 34), (-16, 27), (16, 27), (-30, 21), (30, 21), (-9, 14), (9, 14)):
-        for z in (-5, 5): b.setdefault((x, y, z), "light[level=13]")
-    w.stamp(b, 0, GROUND + 1, 134)
-
-
-def knot(u, v):
-    """中国结：斜置的编织方格，外圈八个耳翼。"""
-    a, c = u + v, u - v; m = max(abs(a), abs(c))
-    if m <= 8: return (a % 4 == 0) != (c % 4 == 0) or m == 8 or (a % 4 == 0 and (c//4) % 2 == 0)
-    for i in range(8):
-        t = i*math.pi/4; q = 6.6 if i % 2 == 0 else 6.2; e = math.hypot(u - q*math.cos(t)*1.12, v - q*math.sin(t)*1.12)
-        if 1.1 < e <= 2.3: return True
-    return False
-
-
-def plum(u, v):
-    r = math.hypot(u, v); a = math.atan2(v, u) + math.pi/2
-    return abs(r - 7.2*(.62 + .38*abs(math.cos(2.5*a)))) < .95 or r < 1.6 or (2.4 < r < 4.6 and abs(math.sin(2.5*a)) > .93)
-
-
-def cloud(u, v):
-    """如意云头：左右两个回卷。"""
-    for s in (-1, 1):
-        x, y = u*s - 3.6, v - .6; r = math.hypot(x, y); a = math.atan2(y, x)
-        if r < 4.2 and abs(r - (1 + .52*((a + math.pi) % (2*math.pi)))) < .62: return True
-    return abs(v - 5.2 + .13*u*u*.5) < .8 and abs(u) < 5 or abs(v + 5) < .7 and abs(u) < 7
-
-
-def scroll(w, x0, z0, H=124):
-    """通天织锦：暗红地，回纹金边，结、梅、云三种团花交替。"""
-    b = Blueprint(); y0 = 82; W = 12
-    for y in range(H + 1):
-        for x in range(-W, W + 1):
-            e = min(W - abs(x), y, H - y); t = (y if W - abs(x) < min(y, H - y) else x) % 6
-            fret = e in (1, 2, 3) and ((e == 1) or (e == 3 and t in (0, 1, 2, 3)) or (e == 2 and t in (0, 3)))
-            m = "red_concrete" if (x//2 + y//2) % 2 else "red_terracotta" if e > 4 else "red_concrete"
-            if e == 0: m = "gold_block"
-            elif fret: m = "ochre_froglight" if e == 1 and t == 0 else "gold_block"
-            b[x, y, 0] = m
-    n = 5; step = (H - 8)/n
-    for i in range(n):
-        cy = round(H - 4 - step*(i + .5)); f = (knot, plum, cloud)[i % 3]
-        for u in range(-9, 10):
-            for v in range(-10, 11):
-                if abs(u) <= 8 and f(u, v): b[u, cy + v, 0] = "ochre_froglight" if f is not knot or (u + v) % 3 else "gold_block"
-        if i < n - 1:
-            yy = round(cy - step/2)
-            for u in range(-6, 7): b[u, yy, 0] = "gold_block" if u % 2 == 0 or abs(u) < 2 else b[u, yy, 0]
-    for y in (-2, H + 2):
-        b.box((-W - 3, y - 1, -1), (W + 3, y + 1, 1), "stripped_dark_oak_log[axis=x]")
-        for s in (-1, 1): b.box((s*(W + 3), y - 2, -2), (s*(W + 5), y + 2, 2), "gold_block"); b.sphere((s*(W + 7), y, 0), 1, "red_concrete")
-    for x in range(-W, W + 1, 3):                                       # 流苏
-        for k in range(5 + 3*(x % 2) + (6 if x == 0 else 0)): b[x, -4 - k, 0] = "gold_block" if k == 0 else "red_wool"
-    w.stamp(b, x0, y0, z0)
+            w.set(x, y, z, "iron_chain[axis=y]"); w.set(x, y - 1, z, "lantern[hanging=true]", True)      # 横着的链子挂不住灯笼
 
 
 def run_ops(ops):
@@ -614,29 +525,47 @@ def town(w, d, H, street, rng):
                 if b_: base[a, 1, b_] = "stone_brick_wall"; base[a, 2, b_] = "lantern"
         w.stamp(base, x, y, z)
         if name in d["plots"]: w.stamp(run_ops(d["plots"][name]["ops"]), x, y + 1, z)
+    # 南街集市：两排摊子，中间留路；北街一堆守岁的火
+    goods = ["steam", "lamp", "veg", "food", "print", "cloth", "fish", "pot"]; rng.shuffle(goods)
+    for i, k in enumerate(goods):
+        s = 1 if i % 2 else -1; z = 87 + 9*(i//2) + (s > 0)*2; x = 10*s
+        claim(x, z, 4, 4, False); w.stamp(village.stall(Blueprint(), k, rng), x, ht(6*s, z), z, 1 if s > 0 else 3)
+    claim(0, -90, 6, 6, False); w.stamp(village.bonfire(Blueprint(), rng), 0, ht(0, -90), -90)
     # 北祠堂、东钟楼、西戏台
     big = [(0, -116, 14, 8, 3, 0), (116, 0, 9, 9, 3, 1), (-116, 0, 12, 8, 2, 3)]
     for x, z, a, b_, f, q in big:
         r = (b_, a) if q % 2 else (a, b_)
         claim(x, z, r[0] + 4, r[1] + 4, False)
         w.stamp(house(a, b_, f, rng), x, ht(x, z) + 1, z, {0: 0, 1: 1, 3: 3}[q])
-    count = 0
-    for _ in range(9000):
-        a = rng.random()*2*math.pi; r = rng.uniform(84, 124)
-        x, z = round(r*math.cos(a)), round(r*math.sin(a))
-        W, D = rng.choice([(4, 3), (5, 4), (6, 4), (6, 5), (8, 5)])
-        q = (0 if z < 0 else 2) if abs(z) > abs(x) else (3 if x > 0 else 1)
-        # 朝向湖心：北侧朝南、东侧朝西……
-        q = {0: 0, 2: 2, 3: 1, 1: 3}[q]
-        ew = q % 2
-        if not claim(x, z, (D if ew else W) + 3, (W if ew else D) + 3): continue
-        w.stamp(house(W, D, rng.choice([1, 1, 2, 2, 3]) if W > 4 else 1, rng, rng.random() < .35), x, ht(x, z), z, q)
-        count += 1
+    count = 0; doors = []
+    for t in range(9000):
+        a = rng.random()*2*math.pi; r = rng.uniform(86, 124); x, z = round(r*math.cos(a)), round(r*math.sin(a)); kind = rng.choice((0, 0, 1, 1, 2, 3))
+        W, D = rng.choice([(4, 3), (5, 3), (5, 4), (6, 4)]); q = (0 if z < 0 else 2) if abs(z) > abs(x) else (1 if x > 0 else 3)      # 门朝湖
+        if not claim(x, z, (D + 4 if q % 2 else W + 3), (W + 3 if q % 2 else D + 4)): continue
+        b = Blueprint(); village.home(b, kind, W, D, rng); w.stamp(b, x, ht(x, z), z, q); count += 1
+        dx, dz = islands.turn(0, 1, q); doors.append((x + dx*(D + 4), z + dz*(D + 4), dx, dz)); w.doors.append((x + dx*(D + 4), ht(x, z), z + dz*(D + 4), dx, dz))
+    # 从院门踩到街上的雪路
+    for x, z, dx, dz in doors:
+        for k in range(16):
+            cx, cz = x + dx*k, z + dz*k
+            if street[cx + HALF, cz + HALF] or math.hypot(cx, cz) < 68: break
+            for o in (-1, 0, 1):
+                px, pz = cx + dz*o, cz + dx*o; h = ht(px, pz)
+                if (o and rng.random() < .45) or used[px + HALF, pz + HALF] and k > 1: continue
+                w.set(px, h, pz, rng.choice(("dirt_path", "gravel", "coarse_dirt"))); w.set(px, h + 1, pz, "air"); used[px + HALF, pz + HALF] = True
+    # 房子之间的空地：井、柴车、雪人、树下一桌人
+    spots = 0
+    for _ in range(3000):
+        a = rng.random()*2*math.pi; r = rng.uniform(82, 125); x, z = round(r*math.cos(a)), round(r*math.sin(a))
+        if spots >= 34 or not claim(x, z, 3, 3): continue
+        b = Blueprint(); b.box((-2, -6, -2), (3, 0, 2), "snow_block"); rng.choice(village.YARD)(b, 0, 0, rng); w.stamp(b, x, ht(x, z), z, rng.randrange(4)); spots += 1
+    for deg in (22, 158, 205, 338):
+        a = math.radians(deg); w.stamp(village.boat(Blueprint(), rng), round(49*math.cos(a)), GROUND, round(49*math.sin(a)), rng.randrange(4))
     # 湖岸：灯柱、串灯、红梅
     N = 40; posts = []
     for k in range(N):
         a = 2*math.pi*(k + .5)/N; x, z = round(66*math.cos(a)), round(66*math.sin(a))
-        for y in range(1, 7): w.set(x, GROUND + y, z, "stripped_mangrove_log[axis=y]" if y < 6 else "gold_block")
+        for y in range(1, 7): w.set(x, GROUND + y, z, "stripped_mangrove_log[axis=y]" if y < 6 else "dark_oak_slab[type=bottom]")
         posts.append((x, z))
     for k in range(N):
         if k != N//4 - 1 + 0 or True: garland(w, posts[k], posts[(k + 1) % N], GROUND + 6, GROUND + 6, 1.4)
@@ -652,14 +581,14 @@ def town(w, d, H, street, rng):
             p1 = (r*math.cos(t) - o*math.sin(t), r*math.sin(t) + o*math.cos(t)); p2 = (r*math.cos(t) + o*math.sin(t), r*math.sin(t) - o*math.cos(t))
             y = ht(r*math.cos(t), r*math.sin(t)) + 9
             for p in (p1, p2):
-                for yy in range(ht(*map(round, p)) + 1, y + 1): w.set(round(p[0]), yy, round(p[1]), "stripped_mangrove_log[axis=y]", True)
+                for yy in range(ht(*map(round, p)) + 1, y + 1): w.set(round(p[0]), yy, round(p[1]), "spruce_fence" if yy > ht(*map(round, p)) + 1 else "cobblestone", True)
             garland(w, tuple(map(round, p1)), tuple(map(round, p2)), y, y, 1.5)
     # 山上的雪松
     trees = 0
     for _ in range(2600):
         a = rng.random()*2*math.pi; r = rng.uniform(80, 168); x, z = round(r*math.cos(a)), round(r*math.sin(a))
         if z > 0 and abs(x) < 46 and r > 118: continue
-        if used[x - 3 + HALF:x + 4 + HALF, z - 3 + HALF:z + 4 + HALF].any(): continue
+        if r < 128 and rng.random() < .6 or used[x - 3 + HALF:x + 4 + HALF, z - 3 + HALF:z + 4 + HALF].any(): continue
         used[x - 2 + HALF:x + 3 + HALF, z - 2 + HALF:z + 3 + HALF] = True
         w.stamp(spruce(rng.randint(6, 13), rng), x, ht(x, z) + 1, z, keep=True); trees += 1
     # 九曲桥：走一步拐一步，正好每一折都换个角度看倒影
@@ -673,7 +602,7 @@ def town(w, d, H, street, rng):
             if math.hypot(x, z) <= 9.3: deck.add((x, z))
     for x, z in deck:
         plaza = math.hypot(x, z) <= 9.3
-        w.set(x, GROUND, z, ("gold_block" if math.hypot(x, z) > 8.3 else "red_nether_bricks") if plaza else "spruce_planks")
+        w.set(x, GROUND, z, ("waxed_cut_copper" if math.hypot(x, z) > 8.3 else "red_nether_bricks") if plaza else "spruce_planks")
         if not plaza:
             for i, k in ((1, 0), (-1, 0), (0, 1), (0, -1)):
                 p = (x + i, z + k)
@@ -700,7 +629,7 @@ def build(d):
     rng = random.Random(d.get("seed", 26)); w = World()
     H, street = terrain(w, d.get("seed", 26)); lakebed(w, d["lake_char"])
     moon(w, rng); tip = landmark(w, rng); n = town(w, d, H, street, rng)
-    gate(w, rng); scroll(w, 118, -72); scroll(w, -118, -72)
+    village.entrance(w, Blueprint, rng, GROUND)
     isles = islands.place(w, Blueprint)
     sky(w, d, rng, isles)
     for y in range(GROUND + 1, tip): w.set(0, y, 0, "end_rod[facing=up]", True)
@@ -784,7 +713,8 @@ def egg(w):
 
 
 def signs(w):
-    out = [sign(START, 0, "旧岁散成了", "六座岛", "点一下 · 去看", "function chun:go1")]
+    out = [sign(START, 0, "旧岁散成了", "六座岛", "点一下 · 去看", "function chun:go1"),
+           f'setblock 0 {GROUND + 12} 135 minecraft:dark_oak_wall_sign[facing=south]{{is_waxed:1b,front_text:{{has_glowing_text:1b,color:"red",messages:["","归 春 乡","",""]}}}}']     # 寨门上的小木牌
     for pos, rot, i in w.signs:
         hint, cmd = ("走进去", "") if i == 4 else ("点一下 · 回湖心", "function chun:go0") if i == 5 else ("点一下 · 往前", f"function chun:go{i + 2}")
         out.append(sign(pos, rot, *w.isles[i]["words"], hint, cmd))
@@ -829,7 +759,7 @@ def export(w, out):
                     place.append(f"place template chun:{n} {x - HALF} {y + Y0} {z - HALF}")
     # 放两遍：第一遍时灯笼的挂点可能还在隔壁没放下的结构里
     (fn/"build.mcfunction").write_text("\n".join(place * 2 + signs(w)) + "\n")
-    np.savez_compressed(out/"world.npz", a=w.a, pal=np.array(w.pal))
+    np.savez_compressed(out/"world.npz", a=w.a, pal=np.array(w.pal), doors=np.array(w.doors))
     print(f"结构 {len(place)} 块 -> {out}")
 
 

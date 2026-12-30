@@ -22,7 +22,25 @@ def load(tex, name):
 WOOD = r"^(spruce|dark_oak|oak|birch|crimson|cherry|pale_oak|mangrove)$"
 ALIAS = {"smooth_quartz": "quartz_block_bottom", "snow_block": "snow", "water": "water_still", "campfire": "campfire_log_lit", "bamboo": "bamboo_stalk",
          "grass_block": "grass_block_top", "redstone_lamp": "redstone_lamp_on", "decorated_pot": "terracotta", "end_rod": "white_concrete",
-         "lantern": "shroomlight", "soul_lantern": "sea_lantern", "iron_chain": "netherite_block", "bell": "gold_block", "red_candle": "red_concrete"}
+         "lantern": "shroomlight", "soul_lantern": "sea_lantern", "iron_chain": "netherite_block", "bell": "gold_block", "red_candle": "red_concrete", "orange_candle": "orange_concrete", "water_cauldron": "cauldron"}
+
+
+def dress(a, pal):
+    """渲染前的加工：栅栏和矮墙按邻居连起来。"""
+    a = a.copy(); pal = list(pal); fam = np.zeros(len(pal), np.uint8)
+    for i, s in enumerate(pal):
+        n = s.split("[")[0]
+        if n.endswith("_fence"): fam[i] = 1
+        elif re.search("(cobblestone|brick|blackstone|andesite)_wall$", n): fam[i] = 2
+    thin = np.array([bool(re.search("^air|leaf_litter|snow\\[|light|lantern|carpet|leaves|candle|chain|banner|sign|slab|stairs|trapdoor|pot|water|rod|litter|glass", s)) for s in pal])
+    link = lambda b, c: (fam[b] > 0) & ((fam[c] == fam[b]) | ((fam[c] == 0) & ~thin[c]))
+    X = np.zeros(a.shape, bool); Z = X.copy(); X[1:] |= link(a[1:], a[:-1]); X[:-1] |= link(a[:-1], a[1:]); Z[..., 1:] |= link(a[..., 1:], a[..., :-1]); Z[..., :-1] |= link(a[..., :-1], a[..., 1:])
+    out = a.copy()
+    for i in np.nonzero(fam)[0]:
+        m = a == i
+        for t, k in (("x", m & X & ~Z), ("z", m & Z & ~X), ("xz", m & X & Z)):
+            if k.any(): out[k] = len(pal); pal.append(pal[i] + "~" + t)
+    return out, pal
 
 
 def tables(pal, tex):
@@ -33,9 +51,9 @@ def tables(pal, tex):
     for i, s in enumerate(pal):
         if i == 0: kind[0] = opaque[0] = 0; continue
         if s.startswith("light["): kind[i] = opaque[i] = 0; em[i] = int(s[12:-1])/15*np.array([.8, .7, .55]); continue
-        name, p = props(s); q = name.replace("waxed_", "").replace("_wall_banner", "_wool").replace("_carpet", "_wool")
+        s, _, con = s.partition("~"); name, p = props(s); q = name.replace("waxed_", "").replace("_wall_banner", "_wool").replace("_carpet", "_wool")
         q = q.replace("quartz_slab", "quartz_block").replace("quartz_stairs", "quartz_block")
-        q = re.sub("_(slab|stairs|fence|wall)$", "", q); q = re.sub("_wood$", "_log", q)
+        q = re.sub("_(slab|stairs|fence|wall|wall_sign)$", "", q); q = re.sub("_wood$", "_log", q)
         c = [ALIAS.get(name, q), q, q + "s", q.replace("brick", "bricks"), q.replace("tile", "tiles"), q + "_planks"]
         def pick(*suf):
             for x in c:
@@ -59,15 +77,30 @@ def tables(pal, tex):
             up = p.get("half") == "top"; b[:] = (0, .5, 0, 1, 1, 1) if up else (0, 0, 0, 1, .5, 1); nb[i] = 2; thin = True
             y0, y1 = (0, .5) if up else (.5, 1)
             box[i, 1] = {"north": (0, y0, 0, 1, y1, .5), "south": (0, y0, .5, 1, y1, 1), "west": (0, y0, 0, .5, y1, 1), "east": (.5, y0, 0, 1, y1, 1)}[p.get("facing", "north")]
+        elif "_trapdoor" in name:
+            if p.get("open") == "true": b[:] = {"south": (0, 0, 0, 1, 1, .19), "north": (0, 0, .81, 1, 1, 1), "east": (0, 0, 0, .19, 1, 1), "west": (.81, 0, 0, 1, 1, 1)}[p["facing"]]
+            else: b[4] = .19
+            thin = True
+        elif "candle" in name or name == "flower_pot": b[:] = (.31, 0, .31, .69, .4, .69); thin = True
+        elif "wall_sign" in name: b[:] = (0, .28, 0, 1, .78, .12); thin = True
         elif name == "snow": b[4] = int(p["layers"])/8; thin = True
         elif name in ("lantern", "soul_lantern", "bell", "red_candle"): b[:] = (.31, 0, .31, .69, .56, .69); thin = True
         elif name in ("iron_chain", "end_rod"):
             k = p.get("axis") or {"u": "y", "d": "y", "n": "z", "s": "z"}.get(p.get("facing", "up")[0], "x")
             b[:] = {"x": (0, .43, .43, 1, .57, .57), "z": (.43, .43, 0, .57, .57, 1), "y": (.43, 0, .43, .57, 1, .57)}[k]; thin = True
-        elif "fence" in name: b[:] = (.37, 0, .37, .63, 1, .63); thin = True
-        elif name.endswith("_wall"): b[:] = (.25, 0, .25, .75, 1, .75); thin = True
+        elif "fence" in name or name.endswith("_wall"):
+            f = "fence" in name; h, g, lo, hi = (.38, .43, .4, .95) if f else (.25, .31, 0, .85); thin = True; post = (h, 0, h, 1 - h, 1, 1 - h); rx, rz = (0, lo, g, 1, hi, 1 - g), (g, lo, 0, 1 - g, hi, 1)
+            b[:] = post
+            if con == "x": nb[i] = 2; box[i, 1] = rx
+            if con == "z": nb[i] = 2; box[i, 1] = rz
+            if con == "xz": nb[i] = 2; b[:] = rx; box[i, 1] = rz
+        elif name.endswith("_door"):
+            b[:] = {"north": (0, 0, .81, 1, 1, 1), "south": (0, 0, 0, 1, 1, .19), "east": (0, 0, 0, .19, 1, 1), "west": (.81, 0, 0, 1, 1, 1)}[p["facing"]]; thin = True
+            T[i] = load(tex, f"{name}_{'top' if p['half'] == 'upper' else 'bottom'}")
+        elif name == "decorated_pot": b[:] = (.1, 0, .1, .9, 1, .9); thin = True
+        elif name == "campfire": b[4] = .45; thin = True
         elif "banner" in name: b[:] = {"south": (.1, 0, 0, .9, .9, .1), "north": (.1, 0, .9, .9, .9, 1), "east": (0, 0, .1, .1, .9, .9), "west": (.9, 0, .1, 1, .9, .9)}[p["facing"]]; thin = True
-        elif "carpet" in name or name in ("lily_pad", "pink_petals", "rail"): b[4] = .06; thin = True
+        elif "carpet" in name or name in ("leaf_litter", "lily_pad", "pink_petals", "rail"): b[4] = .06; thin = True
         elif name == "bamboo": b[:] = (.4, 0, .4, .6, 1, .6); thin = True
         elif name in ("short_grass", "azure_bluet", "fern"): b[:] = (.2, 0, .2, .8, .7, .8); thin = True
         elif name == "cake": b[:] = (.06, 0, .06, .94, .5, .94); thin = True
@@ -224,12 +257,12 @@ def blur(a, r):
 
 
 VIEWS = {"hero": ((14, 92, 122), (0, 128, -10), 80), "aerial": ((190, 235, 235), (0, 110, 0), 62), "top": ((0, 330, 1), (0, 60, 0), 55),
-         "bridge": ((3, 67, 60), (0, 118, 0), 88), "street": ((3, 71, 119), (0, 104, 0), 80), "far": ((30, 150, 240), (0, 140, 0), 70), "sky": ((18, 96, 150), (0, 142, -10), 88), "gate": ((0, 74, 205), (0, 118, 60), 75),
+         "bridge": ((3, 67, 60), (0, 118, 0), 88), "street": ((3, 71, 119), (0, 104, 0), 80), "far": ((30, 150, 240), (0, 140, 0), 70), "sky": ((18, 96, 150), (0, 142, -10), 88), "gate": ((-6, 70, 172), (3, 78, 120), 80),
          "town": ((-58, 88, 58), (-110, 72, 20), 70), "close": ((60, 120, 75), (0, 132, 0), 60), "under": ((22, 66, 40), (0, 140, -4), 85), "lake": ((-14, 80, 72), (0, 96, 0), 100), "north": ((0, 122, -104), (0, 84, 14), 80), "west": ((-90, 100, 100), (30, 118, -30), 75)}
 
 import islands
 for _i, _s in enumerate(islands.SPEC):       # 每座岛一个近景机位 i1..i6
-    _c = islands.center(_i); _x, _z = islands.turn(*((26, 48), (-16, 54), (54, 34), (-22, 50), (16, 50), (12, 48))[_i], _s[3])
+    _c = islands.center(_i); _x, _z = islands.turn(*((14, 45), (-16, 54), (54, 34), (-22, 50), (16, 50), (12, 48))[_i], _s[3])
     VIEWS[f"i{_i + 1}"] = ((_c[0] + _x, _c[1] + (24, 14, 16, 20, 18, 18)[_i], _c[2] + _z), (_c[0], _c[1] + (9, 13, 4, 26, 19, 10)[_i], _c[2]), (58, 64, 64, 78, 68, 60)[_i])
 
 def local(i, e, t, f):                          # 以某座岛的局部坐标摆机位
@@ -238,14 +271,16 @@ def local(i, e, t, f):                          # 以某座岛的局部坐标摆
 
 
 VIEWS.update({"train": local(2, (47, 12, 22), (18, 7, -6), 62), "train2": local(2, (62, 5, 9), (28, 8, -6), 55), "station": local(2, (-1, 9, 40), (0, 8, 0), 72),
-              "shrine": local(0, (15, 25, 24), (0, 19, -12), 66), "shrine2": local(0, (-7, 21, -1), (3, 20, -14), 88), "platform": local(2, (11, 7, 1), (-12, 7, -4), 85)})
+              "shrine": local(0, (15, 25, 24), (0, 19, -12), 66), "shrine2": local(0, (-7, 21, -1), (3, 20, -14), 88), "market": ((2, 74, 109), (-1, 72, 84), 80), "fire": ((8, 74, -100), (0, 68, -89), 80), "boats": ((66, 73, 34), (40, 64, 14), 72), "shrine3": local(0, (0, 29, 5), (0, 23, -15), 75), "home": local(0, (15, 20, 5), (13, 16, -12), 70), "platform": local(2, (11, 7, 1), (-12, 7, -4), 85)})
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(); p.add_argument("npz"); p.add_argument("tex", type=Path); p.add_argument("out", type=Path)
     p.add_argument("--views", default="hero,aerial,top"); p.add_argument("--size", default="960x540"); p.add_argument("--ss", type=int, default=1)
-    q = p.parse_args(); z = np.load(q.npz); a = z["a"]; T = tables([str(s) for s in z["pal"]], q.tex)
+    q = p.parse_args(); z = np.load(q.npz); a, pal = dress(z["a"], [str(s) for s in z["pal"]]); T = tables(pal, q.tex)
     L = light(a, T[1], T[5], 16); q.out.mkdir(exist_ok=True, parents=True); W, H = map(int, q.size.split("x"))
     for v in q.views.split(","):
+        if v.startswith("door"):                  # door0、door1……站在某户院门外看进去
+            x, y, k, dx, dz = z["doors"][int(v[4:])]; VIEWS[v] = ((x + 5*dx + 5*dz, y + 6, k + 5*dz + 5*dx), (x - 5*dx, y + 2, k - 5*dz), 78)
         e, t, f = VIEWS[v]; off = np.array([176., -40., 176.]); e = np.array(e, float) + off + .5; t = np.array(t, float) + off
         F = t - e; F /= np.linalg.norm(F); R = np.cross(F, [0, 1, 0]); R /= np.linalg.norm(R); U = np.cross(R, F)
         im = shoot(a, L, *T, e, F, R, U, W, H, math.radians(f), q.ss); post(im).save(q.out/f"{v}.png"); print(v)
