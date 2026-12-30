@@ -1,7 +1,8 @@
-"""福倒小镇生成器：design.json -> 体素世界 -> Minecraft 26.1.2 结构数据包。"""
+"""归春乡生成器：design.json -> 体素世界 -> Minecraft 26.1.2 结构数据包。"""
 import argparse, gzip, json, math, random, re, shutil, struct
 from pathlib import Path
 import numpy as np
+import arch
 import islands
 from PIL import Image, ImageDraw, ImageFont
 
@@ -10,7 +11,7 @@ HALF, Y0, NY = 176, 40, 240          # x,z ∈ [-176,175]；y ∈ [40,279]
 GROUND, WATER, LAKE = 63, 62, 62     # 地面方块高度 / 水面高度 / 湖半径
 RING_Y, RING_R, RING_Z = 142, 80, -16
 ISLE_Y = 196                         # 倒悬之地的「地面」
-FONT = "/usr/share/fonts/opentype/unifont/unifont.otf"
+FONT = "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc"
 FACES = ["south", "west", "north", "east"]   # 每次顺时针转 90°
 
 
@@ -144,18 +145,12 @@ class World:
             self.set(x + a, y - b if flip else y + b, z + c, flip_state(s) if flip else s, keep)
 
 
-def glyph(ch, k=1):
-    im = Image.new("1", (16, 16))
-    d = ImageDraw.Draw(im); d.fontmode = "1"
-    d.text((0, 0), ch, 1, font=ImageFont.truetype(FONT, 16))
-    a = np.array(im)
+def glyph(ch, size=78):
+    im = Image.new("L", (size*2, size*2)); d = ImageDraw.Draw(im)
+    d.text((size, size), ch, 255, font=ImageFont.truetype(FONT, size), anchor="mm")
+    a = np.array(im) > 110
     if not a.any(): raise ValueError(f"字体里没有这个字: {ch}")
-    ys, xs = np.nonzero(a)
-    a = a[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
-    out = np.zeros((16, 16), bool)
-    oy, ox = (16 - a.shape[0]) // 2, (16 - a.shape[1]) // 2
-    out[oy:oy + a.shape[0], ox:ox + a.shape[1]] = a
-    return np.kron(out, np.ones((k, k), bool)).astype(bool)
+    ys, xs = np.nonzero(a); return a[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
 
 
 # ---------------------------------------------------------------- 地形
@@ -217,10 +212,8 @@ def terrain(w, seed):
 
 def lakebed(w, ch):
     """湖底巨字。从南门进来的人看到的是倒的——福倒了。"""
-    g = glyph(ch, 5)[::-1, ::-1]
-    for z in range(80):
-        for x in range(80):
-            if g[z, x]: w.set(x - 40, 58, z - 40, "gold_block")
+    g = glyph(ch)[::-1, ::-1]
+    for z, x in zip(*np.nonzero(g)): w.set(x - g.shape[1]//2, 58, z - g.shape[0]//2, "gold_block")
     for t in range(1440):
         a = t * math.pi / 720
         for r in (57, 58): w.set(round(r*math.cos(a)), 58, round(r*math.sin(a)), "gold_block")
@@ -488,51 +481,93 @@ def garland(w, p, q, y0, y1, sag=4):
             w.set(x, y, z, "red_wool"); w.set(x, y - 1, z, "lantern[hanging=true]", True)
 
 
-def gate(w, text, rng):
-    b = Blueprint(); cols = (-40, -20, 20, 40)
-    for x in cols:
-        tall = 34 if abs(x) == 20 else 24
-        b.box((x-2, -4, -2), (x+2, 3, 2), "polished_blackstone_bricks")
-        b.box((x-1, 4, -1), (x+1, tall, 1), "red_concrete"); b.box((x-1, tall - 2, -1), (x+1, tall-1, 1), "gold_block")
-    b.box((-40, 20, -1), (40, 22, 1), "red_nether_bricks"); b.box((-40, 23, -1), (40, 23, 1), "gold_block")
-    n = len(text); half = n*9
-    b.box((-half, 25, -1), (half, 44, 1), "red_concrete")
-    for x in range(-half, half + 1):
-        for y in range(25, 45):
-            if abs(x) == half or y in (25, 44): b.box((x, y, -1), (x, y, 1), "gold_block")
-    for i, ch in enumerate(text):
-        g = glyph(ch)
-        for r in range(16):
-            for c in range(16):
-                if g[r, c]:
-                    b[-half + 1 + i*18 + c + 1, 42 - r, 1] = "ochre_froglight"
-                    b[half - 1 - i*18 - c - 1, 42 - r, -1] = "ochre_froglight"
-    b.roof((0, 45, 0), (half, 2), 5, "waxed_cut_copper", "gold_block", .5, rise=1.1, rng=rng)
-    for s in (-1, 1): 
-        r_ = Blueprint(); r_.roof((0, 24, 0), (6, 2), 4, "waxed_cut_copper", "gold_block", .5, rng=rng)
-        for (x, y, z), v in r_.items(): b.setdefault((x + s*43, y, z), v)
-    for x in range(-34, 35, 6):
-        if abs(abs(x) - 20) > 2:
-            b[x, 19, 0] = "iron_chain[axis=y]"; b[x, 18, 0] = "iron_chain[axis=y]"
-            b.sphere((x, 15, 0), 2, "red_stained_glass"); b.sphere((x, 15, 0), 1, "shroomlight")
-            b[x, 12, 0] = "gold_block"
+def gate(w, rng):
+    """五楼六柱的彩绘牌楼：没有字，靠斗拱、彩画和层层屋檐说话。"""
+    b = Blueprint(); ph = rng.random()*9; sn = lambda x, z: max(0, .5 + .5*math.sin(x*.45 + ph)*math.cos(z*.8 + x*.2) - .35)
+    def bay(cx, half, beam, over):
+        """一间：上下两道彩画额枋，中间镂空花板，上面斗拱托屋顶。"""
+        for x in range(-half, half + 1):
+            f = abs(x)/half
+            for y, k in ((beam, 0), (beam + 6, 1)):
+                m = "gold_block" if abs(x) == half or .55 < f < .62 else "blue_concrete" if f < .55 and (x + k) % 6 else "gold_block" if f < .55 else "cyan_concrete"
+                b.box((cx + x, y, -1), (cx + x, y, 1), "gold_block"); b.box((cx + x, y + 1, -1), (cx + x, y + 1, 1), m); b.box((cx + x, y + 2, -1), (cx + x, y + 2, 1), "gold_block" if abs(x) % 4 == 0 else "blue_terracotta" if f < .6 else "green_terracotta")
+            for y in range(beam + 3, beam + 6): b[cx + x, y, 0] = "gold_block" if (x + y) % 3 == 0 else "red_stained_glass" if (x - y) % 3 else "gold_block"
+            for s_ in (-1, 1): b[cx + x, beam + 4, s_] = "air"
+        arch.dougong(b, cx, beam + 9, 0, half, 1); arch.dougong(b, cx, beam + 11, 0, half + 1, 2)
+        for x in range(-half, half + 1): b.box((cx + x, beam + 10, -1), (cx + x, beam + 10, 1), "red_concrete")
+        return arch.xieshan(b, cx, beam + 12, 0, half + 1, 2, over, half + 1, "waxed_cut_copper", "gold_block", rise=.62, lift=3.4, snow=sn, wall="red_concrete")
+    cols = ((9, 24), (24, 17), (37, 11))
+    for x, h in cols:
+        for s in (-1, 1):
+            b.box((s*x - 2, -6, -3), (s*x + 2, 1, 3), "polished_diorite"); b.box((s*x - 2, 2, -3), (s*x + 2, 2, 3), "chiseled_stone_bricks"); b.box((s*x - 1, 3, -2), (s*x + 1, 4, 2), "polished_diorite")   # 夹杆石
+            b.box((s*x - 1, 5, -1), (s*x + 1, h + 9, 1), "red_concrete")
+            for k in (-1, 1):
+                b[s*x + k, 5, 2] = b[s*x + k, 5, -2] = "gold_block"
+                for y in range(6, h - 2): b[s*x + k, y, -1] = b[s*x + k, y, 1] = "red_nether_bricks" if y % 6 else "gold_block"      # 柱棱
+    bay(-30, 6, 11, 4); bay(30, 6, 11, 4); bay(-16, 7, 17, 4); bay(16, 7, 17, 4); r = bay(0, 9, 24, 5)
+    # 正脊当中的宝珠与火焰，檐下一排大红宫灯
+    b.sphere((0, r + 4, 0), 2, "ochre_froglight"); b.box((0, r + 7, 0), (0, r + 8, 0), "gold_block")
+    for s in (-1, 1): b[s*3, r + 3, 0] = b[s*3, r + 4, 0] = b[s*4, r + 2, 0] = "gold_block"
+    for x, y, q in ((0, 17, 3), (-5, 19, 2), (5, 19, 2), (-16, 11, 2), (16, 11, 2), (-30, 6, 2), (30, 6, 2)):
+        b.sphere((x, y, 0), q, "red_stained_glass", True); b.sphere((x, y, 0), q - 1, "shroomlight"); b[x, y + q, 0] = b[x, y - q, 0] = "gold_block"
+        for i in range(-q, q + 1): k = round(math.sqrt(q*q - i*i)); b[x + k, y + i, 0] = b[x - k, y + i, 0] = b[x, y + i, k] = b[x, y + i, -k] = "red_concrete"
+        for y2 in range(y + q + 1, y + 9):
+            if (x, y2, 0) in b: break
+            b[x, y2, 0] = "iron_chain[axis=y]"
+        for k in range(1, q + 2): b[x, y - q - k, 0] = "red_wool"
+    for x, y in ((0, 34), (-16, 27), (16, 27), (-30, 21), (30, 21), (-9, 14), (9, 14)):
+        for z in (-5, 5): b.setdefault((x, y, z), "light[level=13]")
     w.stamp(b, 0, GROUND + 1, 134)
 
 
-def scroll(w, x0, z0, text):
-    """通天春联。"""
-    H = len(text)*17 + 5; y0 = 82
-    b = Blueprint(); b.box((-11, 0, 0), (11, H, 0), "red_concrete")
+def knot(u, v):
+    """中国结：斜置的编织方格，外圈八个耳翼。"""
+    a, c = u + v, u - v; m = max(abs(a), abs(c))
+    if m <= 8: return (a % 4 == 0) != (c % 4 == 0) or m == 8 or (a % 4 == 0 and (c//4) % 2 == 0)
+    for i in range(8):
+        t = i*math.pi/4; q = 6.6 if i % 2 == 0 else 6.2; e = math.hypot(u - q*math.cos(t)*1.12, v - q*math.sin(t)*1.12)
+        if 1.1 < e <= 2.3: return True
+    return False
+
+
+def plum(u, v):
+    r = math.hypot(u, v); a = math.atan2(v, u) + math.pi/2
+    return abs(r - 7.2*(.62 + .38*abs(math.cos(2.5*a)))) < .95 or r < 1.6 or (2.4 < r < 4.6 and abs(math.sin(2.5*a)) > .93)
+
+
+def cloud(u, v):
+    """如意云头：左右两个回卷。"""
+    for s in (-1, 1):
+        x, y = u*s - 3.6, v - .6; r = math.hypot(x, y); a = math.atan2(y, x)
+        if r < 4.2 and abs(r - (1 + .52*((a + math.pi) % (2*math.pi)))) < .62: return True
+    return abs(v - 5.2 + .13*u*u*.5) < .8 and abs(u) < 5 or abs(v + 5) < .7 and abs(u) < 7
+
+
+def scroll(w, x0, z0, H=124):
+    """通天织锦：暗红地，回纹金边，结、梅、云三种团花交替。"""
+    b = Blueprint(); y0 = 82; W = 12
     for y in range(H + 1):
-        for x in (-11, -10, 10, 11): b[x, y, 0] = "gold_block" if abs(x) == 10 else "red_nether_bricks"
-    for i, ch in enumerate(text):
-        g = glyph(ch)
-        for r in range(16):
-            for c in range(16):
-                if g[r, c]: b[c - 8, H - 3 - i*17 - r, 0] = "ochre_froglight"
-    for y in (-1, H + 1): 
-        b.box((-14, y - 1, -1), (14, y + 1, 1), "stripped_dark_oak_log[axis=x]")
-        for s in (-1, 1): b.box((s*15, y - 1, -1), (s*16, y + 1, 1), "gold_block")
+        for x in range(-W, W + 1):
+            e = min(W - abs(x), y, H - y); t = (y if W - abs(x) < min(y, H - y) else x) % 6
+            fret = e in (1, 2, 3) and ((e == 1) or (e == 3 and t in (0, 1, 2, 3)) or (e == 2 and t in (0, 3)))
+            m = "red_concrete" if (x//2 + y//2) % 2 else "red_terracotta" if e > 4 else "red_concrete"
+            if e == 0: m = "gold_block"
+            elif fret: m = "ochre_froglight" if e == 1 and t == 0 else "gold_block"
+            b[x, y, 0] = m
+    n = 5; step = (H - 8)/n
+    for i in range(n):
+        cy = round(H - 4 - step*(i + .5)); f = (knot, plum, cloud)[i % 3]
+        for u in range(-9, 10):
+            for v in range(-10, 11):
+                if abs(u) <= 8 and f(u, v): b[u, cy + v, 0] = "ochre_froglight" if f is not knot or (u + v) % 3 else "gold_block"
+        if i < n - 1:
+            yy = round(cy - step/2)
+            for u in range(-6, 7): b[u, yy, 0] = "gold_block" if u % 2 == 0 or abs(u) < 2 else b[u, yy, 0]
+    for y in (-2, H + 2):
+        b.box((-W - 3, y - 1, -1), (W + 3, y + 1, 1), "stripped_dark_oak_log[axis=x]")
+        for s in (-1, 1): b.box((s*(W + 3), y - 2, -2), (s*(W + 5), y + 2, 2), "gold_block"); b.sphere((s*(W + 7), y, 0), 1, "red_concrete")
+    for x in range(-W, W + 1, 3):                                       # 流苏
+        for k in range(5 + 3*(x % 2) + (6 if x == 0 else 0)): b[x, -4 - k, 0] = "gold_block" if k == 0 else "red_wool"
     w.stamp(b, x0, y0, z0)
 
 
@@ -665,8 +700,7 @@ def build(d):
     rng = random.Random(d.get("seed", 26)); w = World()
     H, street = terrain(w, d.get("seed", 26)); lakebed(w, d["lake_char"])
     moon(w, rng); tip = landmark(w, rng); n = town(w, d, H, street, rng)
-    gate(w, d["banner"], rng)
-    scroll(w, 118, -72, d["couplet_right"]); scroll(w, -118, -72, d["couplet_left"])
+    gate(w, rng); scroll(w, 118, -72); scroll(w, -118, -72)
     isles = islands.place(w, Blueprint)
     sky(w, d, rng, isles)
     for y in range(GROUND + 1, tip): w.set(0, y, 0, "end_rod[facing=up]", True)
@@ -710,10 +744,10 @@ def structure(a, pal):
 
 def pack(root):
     root.mkdir(parents=True)
-    (root/"pack.mcmeta").write_text(json.dumps({"pack": {"description": "福倒小镇", "min_format": [101, 1], "max_format": [101, 1]}}, ensure_ascii=False))
-    fn = root/"data/fudao/function"; fn.mkdir(parents=True)
+    (root/"pack.mcmeta").write_text(json.dumps({"pack": {"description": "归春乡", "min_format": [101, 1], "max_format": [101, 1]}}, ensure_ascii=False))
+    fn = root/"data/chun/function"; fn.mkdir(parents=True)
     tg = root/"data/minecraft/tags/function"; tg.mkdir(parents=True)
-    (tg/"load.json").write_text('{"values":["fudao:load"]}'); (tg/"tick.json").write_text('{"values":["fudao:tick"]}')
+    (tg/"load.json").write_text('{"values":["chun:load"]}'); (tg/"tick.json").write_text('{"values":["chun:tick"]}')
     return fn
 
 
@@ -733,66 +767,66 @@ def egg(w):
     for i, s in enumerate(I):
         n = i + 1; x, y, z = s["land"]
         F[f"go{n}"] = [f"tp @s {x} {y} {z} {s['yaw']} -8", "execute at @s run playsound minecraft:block.amethyst_block.chime master @s ~ ~ ~ 1 0.8"]
-        F[f"see{n}"] = [f"tag @s add fudao.{n}", "title @s times 10 40 20", 'title @s subtitle ""',
-                        'title @s title {"text":"%s","color":"gold"}' % s["name"], "function fudao:count"]
+        F[f"see{n}"] = [f"tag @s add chun.{n}", "title @s times 10 40 20", 'title @s subtitle ""',
+                        'title @s title {"text":"%s","color":"gold"}' % s["name"], "function chun:count"]
         x, y, z = s["c"]
-        tick.append(f"execute positioned {x} {y} {z} as @a[distance=..36,tag=!fudao.{n}] at @s run function fudao:see{n}")
+        tick.append(f"execute positioned {x} {y} {z} as @a[distance=..36,tag=!chun.{n}] at @s run function chun:see{n}")
     F["go0"] = [f"tp @s 0 {GROUND + 1} 6 180 -20"]
     x, y, z = I[4]["c"]                       # 隙间在南北朝向的岛上，贴近裂口就会被带走
-    tick.append(f"execute as @a[x={x - 6},y={y + 3},z={z - 6},dx=12,dy=30,dz=6] run function fudao:go6")
-    F["count"] = ["scoreboard players set @s fudao 0"] + [f"execute if entity @s[tag=fudao.{n}] run scoreboard players add @s fudao 1" for n in range(1, 7)]
-    F["count"] += ['title @s actionbar ["",' + ",".join('{"text":"%s"}' % "·" for _ in ()) + '{"score":{"name":"@s","objective":"fudao"},"color":"gold"},{"text":" / 6"}]',
-                   "execute if score @s fudao matches 6 run schedule function fudao:moon 80t"]
+    tick.append(f"execute as @a[x={x - 6},y={y + 3},z={z - 6},dx=12,dy=30,dz=6] run function chun:go6")
+    F["count"] = ["scoreboard players set @s chun 0"] + [f"execute if entity @s[tag=chun.{n}] run scoreboard players add @s chun 1" for n in range(1, 7)]
+    F["count"] += ['title @s actionbar ["",' + ",".join('{"text":"%s"}' % "·" for _ in ()) + '{"score":{"name":"@s","objective":"chun"},"color":"gold"},{"text":" / 6"}]',
+                   "execute if score @s chun matches 6 run schedule function chun:moon 80t"]
     F["moon"] = ["time set 18000", "title @a times 20 100 40", 'title @a subtitle {"text":"抬头看","color":"gray"}',
                  'title @a title {"text":"%s","color":"gold"}' % "".join(s["name"] for s in I), "execute as @a at @s run playsound minecraft:block.bell.resonate master @s ~ ~ ~ 1 0.7"]
-    F["reset"] = [f"tag @a remove fudao.{n}" for n in range(1, 7)] + ["time set 114000"]
+    F["reset"] = [f"tag @a remove chun.{n}" for n in range(1, 7)] + ["time set 114000"]
     return F, tick
 
 
 def signs(w):
-    out = [sign(START, 0, "旧岁散成了", "六座岛", "点一下 · 去看", "function fudao:go1")]
+    out = [sign(START, 0, "旧岁散成了", "六座岛", "点一下 · 去看", "function chun:go1")]
     for pos, rot, i in w.signs:
-        hint, cmd = ("走进去", "") if i == 4 else ("点一下 · 回湖心", "function fudao:go0") if i == 5 else ("点一下 · 往前", f"function fudao:go{i + 2}")
+        hint, cmd = ("走进去", "") if i == 4 else ("点一下 · 回湖心", "function chun:go0") if i == 5 else ("点一下 · 往前", f"function chun:go{i + 2}")
         out.append(sign(pos, rot, *w.isles[i]["words"], hint, cmd))
     return out
 
 
 def functions(fn, w):
     F = {
-     "load": ["scoreboard objectives add fudao dummy", "execute unless score snow fudao matches 0..1 run scoreboard players set snow fudao 1"],
-     "tick": ["execute if score snow fudao matches 1 at @a run particle minecraft:snowflake ~ ~10 ~ 22 9 22 0.01 14 force",
+     "load": ["scoreboard objectives add chun dummy", "execute unless score snow chun matches 0..1 run scoreboard players set snow chun 1"],
+     "tick": ["execute if score snow chun matches 1 at @a run particle minecraft:snowflake ~ ~10 ~ 22 9 22 0.01 14 force",
               "particle minecraft:end_rod 0 72 0 5 5 5 0.015 1 force",       # 塔下的雪是往上飘的
-              "execute if score show fudao matches 1.. run function fudao:show"],
-     "snow": ["scoreboard players set snow fudao 1"], "clear": ["scoreboard players set snow fudao 0"],
-     "midnight": ["scoreboard players set show fudao 400", 'title @a title {"text":"福到了","color":"gold","bold":true}',
+              "execute if score show chun matches 1.. run function chun:show"],
+     "snow": ["scoreboard players set snow chun 1"], "clear": ["scoreboard players set snow chun 0"],
+     "midnight": ["scoreboard players set show chun 400", 'title @a title {"text":"归春","color":"gold","bold":true}',
                   'title @a subtitle {"text":"低头看湖","color":"red"}', "fill -40 58 -40 40 58 40 minecraft:ochre_froglight replace minecraft:gold_block",
                   "execute at @a run playsound minecraft:block.bell.use master @a ~ ~ ~ 2 0.6"],
-     "show": ["scoreboard players remove show fudao 1",
-              "execute if score show fudao matches 0 run fill -40 58 -40 40 58 40 minecraft:gold_block replace minecraft:ochre_froglight"],
+     "show": ["scoreboard players remove show chun 1",
+              "execute if score show chun matches 0 run fill -40 58 -40 40 58 40 minecraft:gold_block replace minecraft:ochre_froglight"],
     }
     rng = random.Random(8); cols = [16733525, 16766720, 16738740, 5636095, 16777215]
     for i in range(20):
         a = rng.random()*2*math.pi; r = rng.uniform(66, 100); x, z = round(r*math.cos(a)), round(r*math.sin(a))
         c = rng.sample(cols, 2); sh = rng.choice(["large_ball", "burst", "star", "small_ball"])
         for t in (400 - i*10, 200 - i*10):
-            F["show"].append(f"execute if score show fudao matches {t - 1} run summon minecraft:firework_rocket {x} 80 {z} {{LifeTime:{rng.randint(28, 44)},FireworksItem:{{id:\"minecraft:firework_rocket\",count:1,components:{{\"minecraft:fireworks\":{{explosions:[{{shape:\"{sh}\",colors:[I;{c[0]}],fade_colors:[I;{c[1]}],has_trail:true,has_twinkle:true}}]}}}}}}}}")
+            F["show"].append(f"execute if score show chun matches {t - 1} run summon minecraft:firework_rocket {x} 80 {z} {{LifeTime:{rng.randint(28, 44)},FireworksItem:{{id:\"minecraft:firework_rocket\",count:1,components:{{\"minecraft:fireworks\":{{explosions:[{{shape:\"{sh}\",colors:[I;{c[0]}],fade_colors:[I;{c[1]}],has_trail:true,has_twinkle:true}}]}}}}}}}}")
     E, t = egg(w); F.update(E); F["tick"] += t
     for k, v in F.items(): (fn/f"{k}.mcfunction").write_text("\n".join(v) + "\n")
 
 
 def export(w, out):
     shutil.rmtree(out, ignore_errors=True)
-    functions(pack(out/"fudao"), w)                 # 随存档走的互动包
-    fn = pack(out/"fudao_build")                  # 只在烘焙存档时用
-    shutil.rmtree(out/"fudao_build/data/minecraft")
-    st = out/"fudao_build/data/fudao/structure"; st.mkdir(parents=True); place = []
+    functions(pack(out/"chun"), w)                 # 随存档走的互动包
+    fn = pack(out/"chun_build")                  # 只在烘焙存档时用
+    shutil.rmtree(out/"chun_build/data/minecraft")
+    st = out/"chun_build/data/chun/structure"; st.mkdir(parents=True); place = []
     for y in range(NY - 48, -1, -48):
         for x in range(0, 2*HALF, 48):
             for z in range(0, 2*HALF, 48):
                 a = w.a[x:x+48, y:y+48, z:z+48]
                 if a.any():
                     n = f"p{x//48}_{y//48}_{z//48}"; (st/f"{n}.nbt").write_bytes(structure(a, w.pal))
-                    place.append(f"place template fudao:{n} {x - HALF} {y + Y0} {z - HALF}")
+                    place.append(f"place template chun:{n} {x - HALF} {y + Y0} {z - HALF}")
     # 放两遍：第一遍时灯笼的挂点可能还在隔壁没放下的结构里
     (fn/"build.mcfunction").write_text("\n".join(place * 2 + signs(w)) + "\n")
     np.savez_compressed(out/"world.npz", a=w.a, pal=np.array(w.pal))

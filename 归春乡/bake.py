@@ -84,7 +84,7 @@ def main():
         shutil.copy(W/"generated/reports/blocks.json", HERE/"blocks.json"); print("已生成 blocks.json"); return
     if not q.accept_eula: sys.exit("烘焙要运行官方服务端：读过 https://aka.ms/MinecraftEULA 并同意后，加上 --accept-eula")
     shutil.rmtree(W/"world", ignore_errors=True); (W/"world/datapacks").mkdir(parents=True)
-    for d in ("fudao", "fudao_build"): shutil.copytree(q.build/d, W/"world/datapacks"/d)
+    for d in ("chun", "chun_build"): shutil.copytree(q.build/d, W/"world/datapacks"/d)
     (W/"eula.txt").write_text("eula=true"); (W/"server.properties").write_text(PROPS); log = W/"log.txt"
     s = subprocess.Popen([q.java, "-Xmx6G", "-jar", jar, "nogui"], cwd=W, stdin=subprocess.PIPE, stdout=log.open("w"), stderr=subprocess.STDOUT, text=True)
     def cmd(*a): s.stdin.write("\n".join(a) + "\n"); s.stdin.flush()
@@ -100,15 +100,18 @@ def main():
         for z in (-176, 0): cmd(f"forceload add {x} {z} {x+175} {z+175}")
     g = Path(q.build/"world.npz"); a = np.load(g)["a"]; pal = [str(v) for v in np.load(g)["pal"]]
     fx, fz = next((x, z) for x in range(-40, 40) for z in range(-40, 40) if pal[a[x+HALF, 58-Y0, z+HALF]] == "gold_block")
-    time.sleep(6); cmd("function fudao:build", "say PLACED"); wait("PLACED", 200)
-    cmd("function fudao:midnight", f"execute if block {fx} 58 {fz} minecraft:ochre_froglight run say FU_ON"); wait("FU_ON", 20)
-    time.sleep(8); cmd("execute if entity @e[type=minecraft:firework_rocket] run say ROCKETS"); wait("ROCKETS", 20)
+    time.sleep(6); cmd("function chun:build", "say PLACED"); wait("PLACED", 200)
+    cmd("function chun:midnight", f"execute if block {fx} 58 {fz} minecraft:ochre_froglight run say FU_ON"); wait("FU_ON", 20)
+    for _ in range(40):                          # 火箭只活一两秒，只看一眼会漏
+        cmd("execute if entity @e[type=minecraft:firework_rocket] run say ROCKETS"); time.sleep(.5)
+        if "ROCKETS" in log.read_text(errors="replace"): break
+    wait("ROCKETS", 1)
     for _ in range(80):
-        cmd(f"execute if score show fudao matches 0 if block {fx} 58 {fz} minecraft:gold_block run say FU_OFF"); time.sleep(.5)
+        cmd(f"execute if score show chun matches 0 if block {fx} 58 {fz} minecraft:gold_block run say FU_OFF"); time.sleep(.5)
         if "FU_OFF" in log.read_text(errors="replace"): break
     wait("FU_OFF", 1)
     test_egg(cmd, wait, log)
-    cmd("kill @e[type=!minecraft:player]", 'datapack disable "file/fudao_build"', "forceload remove all", "save-all flush"); wait("Saved the game", 90); cmd("stop"); s.wait(60)
+    cmd("kill @e[type=!minecraft:player]", 'datapack disable "file/chun_build"', "forceload remove all", "save-all flush"); wait("Saved the game", 90); cmd("stop"); s.wait(60)
     err = [l for l in log.read_text(errors="replace").splitlines() if re.search(r"ERROR|HERE\]|Failed|Couldn't|Unknown|Incomplete|Incorrect", l)]
     print("日志异常:", err or "无")
     total, seen, bad = verify(W/"world/dimensions/minecraft/overworld/region", g)
@@ -119,19 +122,19 @@ def main():
 def test_egg(cmd, wait, log):
     """没有客户端，就让盔甲架替玩家走一遍六座岛。"""
     import islands
-    A = "execute as @e[tag=probe] at @s"; O = "#fudao_ok"
+    A = "execute as @e[tag=probe] at @s"; O = "#chun_ok"
     cmd("summon minecraft:armor_stand 0 70 0 {Tags:[probe],NoGravity:1b}")
     for i in range(6):
         x, y, z = islands.center(i); n = i + 1
-        cmd(f"{A} run function fudao:go{n}",
+        cmd(f"{A} run function chun:go{n}",
             f"{A} if entity @s[x={x},y={y},z={z},distance=..36] unless block ~ ~-1 ~ minecraft:air if block ~ ~ ~ minecraft:air if block ~ ~1 ~ minecraft:air run say LAND{n}",
-            f"{A} run function fudao:see{n}")
+            f"{A} run function chun:see{n}")
         lx, lz = islands.turn(*islands.SIGN, islands.SPEC[i][3]); cmd(f"execute if data block {x+lx} {y+1} {z+lz} front_text.messages[0].text run say SIGN{n}")
     x, y, z = islands.center(4)
-    cmd("execute if score @e[tag=probe,limit=1] fudao matches 6 run say COUNT6",
+    cmd("execute if score @e[tag=probe,limit=1] chun matches 6 run say COUNT6",
         f"tp @e[tag=probe] {x+.5} {y+4} {z+.5}", f"execute if entity @e[tag=probe,x={x-6},y={y+3},z={z-6},dx=12,dy=30,dz=6] run say GAPBOX",
         "execute if data block 3 64 7 front_text.messages[0].click_event run say START",
-        "function fudao:moon", "time query minecraft:moon", "function fudao:reset", "time query minecraft:moon", "say EGG_DONE")
+        "function chun:moon", "time query minecraft:moon", "function chun:reset", "time query minecraft:moon", "say EGG_DONE")
     wait("EGG_DONE", 20); t = log.read_text(errors="replace")
     miss = [k for k in [f"LAND{n}" for n in range(1, 7)] + [f"SIGN{n}" for n in range(1, 7)] + ["COUNT6", "GAPBOX", "START"] if f"] {k}\n" not in t]
     print("彩蛋链路:", f"未通过 {miss}" if miss else "15 项全过")
@@ -139,12 +142,12 @@ def test_egg(cmd, wait, log):
 
 def finish(world, out):
     import nbtlib
-    shutil.rmtree(world/"datapacks/fudao_build"); (world/"session.lock").unlink(missing_ok=True); (world/"level.dat_old").unlink(missing_ok=True)
+    shutil.rmtree(world/"datapacks/chun_build"); (world/"session.lock").unlink(missing_ok=True); (world/"level.dat_old").unlink(missing_ok=True)
     f = nbtlib.load(world/"level.dat"); d = f["Data"]
-    d["LevelName"] = nbtlib.String("福倒小镇"); d["allowCommands"] = nbtlib.Byte(1); d["GameType"] = nbtlib.Int(1); f.save()
+    d["LevelName"] = nbtlib.String("归春乡"); d["allowCommands"] = nbtlib.Byte(1); d["GameType"] = nbtlib.Int(1); f.save()
     print({k: str(d[k])[:90] for k in d if k in ("LevelName", "allowCommands", "GameType", "spawn", "DataPacks", "Version")})
-    dst = out/"存档/福倒小镇"; shutil.rmtree(dst.parent, ignore_errors=True); shutil.copytree(world, dst)
-    z = shutil.make_archive(str(out/"福倒小镇-26.1.2"), "zip", dst.parent); print(z, f"{Path(z).stat().st_size/1e6:.1f} MB")
+    dst = out/"存档/归春乡"; shutil.rmtree(dst.parent, ignore_errors=True); shutil.copytree(world, dst)
+    z = shutil.make_archive(str(out/"归春乡-26.1.2"), "zip", dst.parent); print(z, f"{Path(z).stat().st_size/1e6:.1f} MB")
 
 
 if __name__ == "__main__": main()

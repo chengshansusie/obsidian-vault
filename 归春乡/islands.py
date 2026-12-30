@@ -4,6 +4,7 @@
 """
 import math, random
 import numpy as np
+from arch import dougong, rail, torii, xieshan
 
 LAND, SIGN = (0, 19), (3, 17)        # 落脚点、木牌 (x, z)
 ORBIT = 132
@@ -125,19 +126,6 @@ def lantern_post(b, x, y, z):
     b[x, y + 4, z] = "stone_bricks"; b[x, y + 5, z] = "stone_brick_wall"
 
 
-def torii(b, x, y, z, w, h, thick=0):
-    for s in (-w, w):
-        b.box((x + s - thick, y + 1, z - thick), (x + s + thick, y + h - 1, z + thick), "red_concrete"); b.box((x + s - thick, y + 1, z - thick), (x + s + thick, y + 1 + thick, z + thick), "polished_blackstone")
-    t = h - 3 - thick
-    b.box((x - w - 1, y + t, z), (x + w + 1, y + t, z), "red_concrete"); b.box((x, y + t + 1, z), (x, y + h - 1, z), "gold_block" if thick else "red_concrete")
-    b.box((x - w - 1, y + h, z - thick), (x + w + 1, y + h, z + thick), "red_concrete")
-    b.box((x - w - 1, y + h + 1, z - thick), (x + w + 1, y + h + 1, z + thick), "polished_blackstone_slab[type=bottom]")
-    for s, f in ((-1, "west"), (1, "east")):                            # 笠木两端起翘
-        for k in range(-thick, thick + 1):
-            b[x + s*(w + 2), y + h, z + k] = "red_nether_brick_slab[type=top]"; b[x + s*(w + 2), y + h + 1, z + k] = "polished_blackstone"
-            b[x + s*(w + 3), y + h + 1, z + k] = "polished_blackstone_slab[type=top]"; b[x + s*(w + 3), y + h + 2, z + k] = "polished_blackstone_slab[type=bottom]"
-
-
 def tube(b, p, q, r0, r1, bend, mat):
     n = int(math.dist(p, q)*1.7) + 1; pts = []
     for i in range(n + 1):
@@ -149,62 +137,143 @@ def tube(b, p, q, r0, r1, bend, mat):
     return pts
 
 
-# ============================================================ 愿：石阶、鸟居、山上的小社
+# ============================================================ 愿：石阶、鸟居、山上的神社
 def wish(b):
-    T = 11
+    T = 13
     def H(x, z, n):
-        hill = T*smooth((9 - z)/13)*smooth((21 - abs(x))/7)
-        if abs(x) <= 3: hill = T*min(1, max(0, (9 - z)/11))
-        elif z > -3: hill += 3.2*(n(x, z, 4) - .4)*smooth((abs(x) - 3)/3)*smooth((14 - z)/6)
-        if z < -3 and abs(x) < 12: hill = T
-        return max(hill, 0) + (1.4*(n(x, z, 5) - .4) if abs(x) > 12 else 0)
-    s = Isle(b, 1, 25, H); rng = s.rng
-    s.path([(0, 21), (0, 9)], 1.8)
-    for k in range(T):                                                    # 石阶与两侧的石栏
-        z = 9 - k
+        edge = 17.5 + 1.5*math.sin(z*.5)
+        if z < -3 and abs(x) < edge and z > -26: return T
+        side = max(0, abs(x) - edge); hill = T*smooth((10 - z)/14)*smooth((25 - abs(x))/8) - side*.5
+        if abs(x) <= 3: hill = T*min(1, max(0, (10 - z)/13))
+        elif z > -3: hill = min(T - 2, hill + 3*(n(x, z, 4) - .45)*smooth((abs(x) - 3)/3)*smooth((14 - z)/6))
+        return max(hill, 0) + (1.3*(n(x, z, 5) - .4) if abs(x) > 12 and z > 0 else 0)
+    s = Isle(b, 1, 29, H); rng, n = s.rng, s.n
+    # 石垣：台地的临空面都用石块砌起来，顶上压一圈朱栏
+    front = [x for x in range(-17, 18) if abs(x) > 3]
+    for (x, z), y in list(s.h.items()):
+        if y == T and z < -2:
+            low = min(s.h.get((x + i, z + k), -9) for i, k in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+            if low < T - 1:
+                for k in range(max(low, -3), T + 1): b[x, k, z] = "chiseled_stone_bricks" if k == T else "stone_bricks" if n(x + z, k, 1.8) < .55 else "cobblestone" if n(x + z, k, 1.8) < .8 else "mossy_cobblestone"
+                if abs(x) > 3: b[x, T + 1, z] = "stripped_mangrove_log[axis=y]" if (x + z) % 4 == 0 else "crimson_fence"; b.setdefault((x, T + 2, z), "red_nether_brick_slab[type=bottom]") if (x + z) % 4 == 0 else None
+    # 台地铺地：参道石板，两侧白砂
+    for (x, z), y in s.h.items():
+        if y == T and z < -3 and abs(x) < 16:
+            b[x, T, z] = ("polished_andesite" if (x + z) % 3 else "stone_bricks") if abs(x) <= 2 else "smooth_stone" if abs(x) == 3 else "snow_block"
+    s.path([(0, 21), (0, 11)], 2)
+    # 石阶与重重鸟居
+    for k in range(T):
+        z = 10 - k
         for x in range(-2, 3): b[x, k, z] = "stone_bricks"; b[x, k + 1, z] = "stone_brick_stairs[facing=north]"; b[x, k + 2, z] = "air"
-        for x in (-3, 3): b[x, k, z] = "stone_bricks"; b[x, k + 1, z] = "stone_bricks"; b[x, k + 2, z] = "stone_brick_wall" if k % 3 == 0 else "stone_brick_slab[type=bottom]"
-    s.path([(0, -2), (0, -9)], 2)
-    torii(b, 0, 0, 12, 6, 11, 1); torii(b, 0, 4, 5, 4, 8); torii(b, 0, 8, 1, 4, 8); torii(b, 0, T, -3, 4, 8)
-    for x, z in ((-6, 15), (6, 15), (-5, -5), (5, -5)): lantern_post(b, x, s.y(x, z), z)
-    # 本殿
-    y, cz = T, -14
-    b.box((-7, y + 1, cz - 5), (7, y + 1, cz + 5), "spruce_slab[type=top]")
-    for x in (-7, -3, 3, 7):
-        for z in (cz - 5, cz + 5): b[x, y + 1, z] = "stone_bricks"
-    b.box((-7, y + 2, cz + 5), (7, y + 2, cz + 5), "crimson_fence"); b.box((-7, y + 2, cz - 5), (-7, y + 2, cz + 5), "crimson_fence"); b.box((7, y + 2, cz - 5), (7, y + 2, cz + 5), "crimson_fence")
-    b.box((-1, y + 2, cz + 5), (1, y + 2, cz + 5), "air"); b.box((-1, y + 1, cz + 6), (1, y + 1, cz + 6), "spruce_stairs[facing=north]")
-    b.box((-5, y + 2, cz - 3), (5, y + 6, cz + 3), "white_concrete"); b.box((-4, y + 2, cz - 2), (4, y + 6, cz + 2), "air")
-    for x in (-5, -2, 2, 5):
-        for z in (cz - 3, cz + 3): b.box((x, y + 2, z), (x, y + 6, z), "red_concrete")
-    for z in (cz - 3, cz + 3): b.box((-5, y + 6, z), (5, y + 6, z), "red_concrete")
-    for x in (-5, 5): b.box((x, y + 6, cz - 3), (x, y + 6, cz + 3), "red_concrete"); b.box((x, y + 3, cz - 1), (x, y + 4, cz + 1), "yellow_stained_glass")
-    b.box((-1, y + 2, cz + 3), (1, y + 5, cz + 3), "air")
-    for x in (-4, -3, 3, 4): b.box((x, y + 3, cz + 3), (x, y + 4, cz + 3), "yellow_stained_glass"); b[x, y + 2, cz + 3] = "dark_oak_planks"
-    b[0, y + 2, cz - 2] = "gold_block"; b[0, y + 3, cz - 2] = "lantern"; b[-3, y + 5, cz] = b[3, y + 5, cz] = "shroomlight"
-    b.roof((0, y + 7, cz), (5, 3), 4, "dark_oak_planks", None, .0, rise=1.25, lift_k=2.4)
-    top = max(p[1] for p in b if p[0] == 0 and p[2] == cz)
-    b.box((-5, top + 1, cz), (5, top + 1, cz), "polished_blackstone_bricks")
-    for x in (-6, 6): b[x, top + 1, cz] = "gold_block"; b.line((x, top + 1, cz - 2), (x, top + 4, cz + 1), "dark_oak_wood"); b.line((x, top + 1, cz + 2), (x, top + 4, cz - 1), "dark_oak_wood")
-    for x in (-3, 0, 3): b[x, top + 2, cz] = "stripped_birch_log[axis=z]"
-    # 注连绳、纸垂、铃、赛钱箱（打得开，真的是空的）
-    b.box((-4, y + 6, cz + 4), (4, y + 6, cz + 4), "stripped_birch_log[axis=x]"); b.box((-1, y + 5, cz + 4), (1, y + 5, cz + 4), "stripped_birch_log[axis=x]")
-    for x in (-3, 3): b[x, y + 5, cz + 4] = "end_rod[facing=down]"
-    b[0, y + 2, cz + 4] = "barrel[facing=up]"
-    # 绘马架：愿望挂满了
-    for x in (8, 12): b.box((x, y + 1, -6), (x, y + 4, -6), "dark_oak_log[axis=y]")
-    b.box((7, y + 5, -6), (13, y + 5, -6), "dark_oak_slab[type=bottom]"); b.box((9, y + 4, -6), (11, y + 4, -6), "dark_oak_planks"); b.box((9, y + 2, -6), (11, y + 3, -6), "stripped_birch_log[axis=x]")
-    for x in range(9, 12):
-        for k in (2, 3): b[x, y + k, -5] = "oak_wall_sign[facing=south]" if (x + k) % 3 else "red_wall_banner[facing=south]"
-    # 神木环抱：左高右低，后排压阵；其中一棵系着绳
-    for x, z, h in ((-13, -9, 19), (-15, -2, 13), (12, -14, 16), (15, -4, 10), (-9, -20, 14), (5, -21, 15), (-14, 7, 9), (14, 6, 8), (-10, 3, 7)):
+        for x in (-3, 3): b[x, k, z] = b[x, k + 1, z] = "stone_bricks"; b[x, k + 2, z] = "stone_brick_slab[type=bottom]"
+        if k % 3 == 1:
+            for x in (-4, 4): b.box((x, k - 2, z), (x, k + 2, z), "stone_bricks"); b[x, k + 3, z] = "stone_brick_wall"; b[x, k + 4, z] = "lantern"
+    torii(b, 0, 0, 14, 7, 13, True)
+    for z in (8, 5, 2, -1): torii(b, 0, 10 - z, z, 4, 7)
+    # 参道两侧的奉纳幡，红白相间
+    for i, x in enumerate((-10, -13, -16, 10, 13, 16)):
+        z = 15 - abs(abs(x) - 13)//3; y = s.y(x, z)
+        if (x, z) not in s.h: continue
+        b.box((x, y + 1, z), (x, y + 9, z), "dark_oak_fence"); c = ("red_wool", "white_wool")[i % 2]
+        for k in range(3, 9): b[x + 1, y + k, z] = c if k % 3 else "yellow_wool"
+        b[x + 1, y + 9, z] = "dark_oak_fence"
+    for x, z in ((-6, 17), (6, 17), (-5, -5), (5, -5)): lantern_post(b, x, s.y(x, z), z)
+    # ---- 拜殿
+    y, cz, G = T, -15, "waxed_oxidized_cut_copper"; sn = lambda ph: (lambda x, z: max(0, n(x + ph, z - ph, 3.4) - .42)*1.7)
+    b.box((-10, y + 1, cz - 6), (10, y + 1, cz + 6), "stone_bricks"); b.box((-10, y + 2, cz - 6), (10, y + 2, cz + 6), "spruce_planks")
+    for x in range(-10, 11):
+        for z in (cz - 6, cz + 6): b[x, y + 1, z] = "chiseled_stone_bricks" if x % 5 == 0 else "stone_bricks"
+    ring = [(x, cz + 6) for x in range(-10, -2)] + [(x, cz + 6) for x in range(10, 2, -1)] + [(sx*10, z) for sx in (-1, 1) for z in range(cz - 6, cz + 6) if not cz - 2 <= z <= cz + 1]
+    rail(b, ring, y + 3)
+    for x in range(-2, 3):
+        b[x, y + 2, cz + 7] = "stone_brick_stairs[facing=north]"; b[x, y + 1, cz + 8] = "stone_brick_stairs[facing=north]"; b[x, y + 1, cz + 7] = "stone_bricks"
+    hx, hz = 8, 4
+    for x in range(-hx, hx + 1):
+        for z in range(-hz, hz + 1):
+            ex, ez = abs(x) == hx, abs(z) == hz
+            if not (ex or ez):
+                b[x, y + 2, cz + z] = "dark_oak_planks" if (x + z) % 2 else "spruce_planks"; continue
+            post = (ex and ez) or (ez and x % 4 == 0) or (ex and z == 0)
+            for k in range(3, 9):
+                if post: m = "red_concrete"
+                elif k == 3: m = "stripped_mangrove_log[axis=%s]" % ("x" if ez else "z")
+                elif k == 8: m = "red_concrete"
+                elif k == 7: m = "white_concrete"
+                else: m = "yellow_stained_glass" if (x + z + k) % 2 else "orange_stained_glass"       # 障子
+                b[x, y + k, cz + z] = m
+    b.box((-3, y + 3, cz + hz), (3, y + 6, cz + hz), "air"); b.box((-3, y + 7, cz + hz), (3, y + 7, cz + hz), "gold_block")
+    for x in (-6, 6): b[x, y + 7, cz] = b[x, y + 7, cz + 2] = "shroomlight"
+    b.box((-2, y + 3, cz - 3), (2, y + 3, cz - 3), "red_concrete"); b[0, y + 4, cz - 3] = "gold_block"; b[0, y + 5, cz - 3] = "ochre_froglight"        # 神镜
+    for x in (-2, 2): b[x, y + 4, cz - 3] = "red_candle[candles=4,lit=true]"; b.box((x*2, y + 3, cz - 3), (x*2, y + 6, cz - 3), "purple_wool")
+    dougong(b, 0, y + 9, cz, hx, hz)
+    r = xieshan(b, 0, y + 10, cz, hx, hz, 5, 9, G, "waxed_exposed_cut_copper", snow=sn(3))
+    for sx in (-9, 9):                                                       # 千木与坚鱼木
+        b.line((sx, r + 1, cz - 2), (sx, r + 4, cz + 1), "red_concrete"); b.line((sx, r + 1, cz + 2), (sx, r + 4, cz - 1), "red_concrete"); b[sx, r + 5, cz + 2] = b[sx, r + 5, cz - 2] = "gold_block"
+    for x in range(-6, 7, 3): b.box((x, r + 2, cz - 1), (x, r + 2, cz + 1), "stripped_mangrove_log[axis=z]"); b[x, r + 2, cz - 2] = b[x, r + 2, cz + 2] = "gold_block"
+    # 向拜：唐破风的弓形门廊
+    for x in range(-6, 7):
+        v = 2.6*math.cos(math.pi*x/7.5) + (.9 if abs(x) == 6 else 0); t = math.floor(v*2)/2; yy = y + 9 + int(math.floor(t))
+        for z in range(cz + 5, cz + 11):
+            b[x, yy, z] = "gold_block" if z == cz + 10 else G; b[x, yy - 1, z] = "red_concrete" if z == cz + 10 else "crimson_planks" if z % 2 else "stripped_mangrove_log[axis=x]"
+            if t % 1: b[x, yy + 1, z] = "waxed_oxidized_cut_copper_slab[type=bottom]"
+    b[0, y + 9, cz + 10] = "gold_block"; b[-1, y + 10, cz + 10] = b[1, y + 10, cz + 10] = "gold_block"
+    for x in (-5, 5): b.box((x, y + 1, cz + 9), (x, y + 8, cz + 9), "red_concrete"); b[x, y + 1, cz + 9] = "polished_blackstone"; b[x, y + 4, cz + 9] = "gold_block"
+    b.box((-6, y + 7, cz + 9), (6, y + 7, cz + 9), "red_concrete"); b[-7, y + 7, cz + 9] = b[7, y + 7, cz + 9] = "gold_block"
+    for x in range(-4, 5): b[x, y + 6, cz + 9] = "stripped_birch_log[axis=x]"
+    for x in (-3, 0, 3): b[x, y + 5, cz + 9] = "stripped_birch_log[axis=x]" if x == 0 else "end_rod[facing=down]"
+    for x in (-4, 4): b[x, y + 5, cz + 10] = "lantern[hanging=true]"; b[x, y + 6, cz + 10] = "iron_chain[axis=y]"
+    b[0, y + 3, cz + 5] = "barrel[facing=up]"; b[-1, y + 3, cz + 5] = b[1, y + 3, cz + 5] = "dark_oak_slab[type=bottom]"        # 赛钱箱：打得开，是空的
+    # ---- 左神乐殿、右社务所，回廊相连
+    for sx in (-1, 1):
+        px, pz = sx*14, -9
+        b.box((sx*10, y + 2, cz - 1), (px, y + 2, cz + 1), "spruce_planks"); b.box((px - 1, y + 2, cz), (px + 1, y + 2, pz), "spruce_planks")
+        for x in range(10, 13):
+            b[sx*x, y + 6, cz - 1] = b[sx*x, y + 6, cz + 1] = "red_concrete"; b[sx*x, y + 7, cz - 2] = b[sx*x, y + 7, cz + 2] = "waxed_oxidized_cut_copper_slab[type=bottom]"; b.box((sx*x, y + 7, cz - 1), (sx*x, y + 7, cz + 1), G); b[sx*x, y + 8, cz] = "waxed_oxidized_cut_copper_slab[type=bottom]"
+        for z in (cz - 1, cz + 1): b.box((sx*11, y + 3, z), (sx*11, y + 5, z), "red_concrete")
+        b.box((px - 3, y + 1, pz - 3), (px + 3, y + 1, pz + 3), "stone_bricks"); b.box((px - 3, y + 2, pz - 3), (px + 3, y + 2, pz + 3), "dark_oak_planks")
+        for x in range(-3, 4):
+            for z in range(-3, 4):
+                if max(abs(x), abs(z)) < 3: continue
+                c = abs(x) == 3 and abs(z) == 3
+                for k in range(3, 7):
+                    if c or k == 6: b[px + x, y + k, pz + z] = "red_concrete"
+                    elif sx > 0: b[px + x, y + k, pz + z] = "white_concrete" if k == 3 or (x and abs(x) != 3 and abs(z) == 3 and abs(x) == 2) else "yellow_stained_glass"
+                    elif k == 3 and z != 3: b[px + x, y + k, pz + z] = "crimson_fence"
+        b[px, y + 5, pz] = "shroomlight" if sx > 0 else "lantern[hanging=true]"
+        if sx < 0: b.cylinder((px, y + 3, pz - 1), 1, 2, "red_wool"); b.cylinder((px, y + 5, pz - 1), 1, 1, "white_wool")                      # 太鼓
+        else: b.box((px - 1, y + 4, pz + 3), (px + 1, y + 5, pz + 3), "air"); b.box((px - 2, y + 3, pz + 4), (px + 2, y + 3, pz + 4), "spruce_slab[type=top]"); [b.__setitem__((px + i, y + 4, pz + 4), m) for i, m in ((-1, "flower_pot"), (0, "red_candle[candles=2,lit=true]"), (1, "red_carpet"))]
+        dougong(b, px, y + 7, pz, 3, 3); xieshan(b, px, y + 8, pz, 3, 3, 3, 3, G, "waxed_exposed_cut_copper", rise=.5, lift=2.2, snow=sn(9*sx))
+    # ---- 山下的手水舍
+    hxz = (11, 6); y0 = s.y(*hxz)
+    for i in range(-3, 4):
+        for k in range(-3, 4):
+            for q in range(-3, 1): b[hxz[0] + i, y0 + q, hxz[1] + k] = "stone_bricks"
+            for q in range(1, 9): b.pop((hxz[0] + i, y0 + q, hxz[1] + k), None)
+    for i in (-2, 2):
+        for k in (-2, 2): b.box((hxz[0] + i, y0 + 1, hxz[1] + k), (hxz[0] + i, y0 + 4, hxz[1] + k), "red_concrete")
+    b.box((hxz[0] - 1, y0 + 1, hxz[1] - 1), (hxz[0] + 1, y0 + 1, hxz[1] + 1), "polished_andesite"); b[hxz[0], y0 + 1, hxz[1]] = "water"; b.box((hxz[0] - 1, y0 + 2, hxz[1]), (hxz[0] + 1, y0 + 2, hxz[1]), "bamboo_fence")
+    b.box((hxz[0] - 2, y0 + 5, hxz[1] - 2), (hxz[0] + 2, y0 + 5, hxz[1] + 2), "red_concrete"); b[hxz[0], y0 + 5, hxz[1]] = "shroomlight"; xieshan(b, hxz[0], y0 + 6, hxz[1], 2, 2, 2, 2, G, "waxed_exposed_cut_copper", rise=.5, lift=1.6)
+    # ---- 绘马架两排、结签的绳
+    for z in (-5,):
+        for x0 in (-13, 8):
+            for x in (x0, x0 + 5): b.box((x, y + 1, z), (x, y + 4, z), "red_concrete")
+            b.box((x0 - 1, y + 5, z), (x0 + 6, y + 5, z), "waxed_oxidized_cut_copper_slab[type=bottom]"); b.box((x0 + 1, y + 2, z), (x0 + 4, y + 4, z), "stripped_birch_log[axis=x]")
+            for x in range(x0 + 1, x0 + 5):
+                for k in (2, 3, 4): b[x, y + k, z + 1] = "oak_wall_sign[facing=south]" if (x + k) % 3 else "red_wall_banner[facing=south]"
+    # ---- 神木、红梅
+    for x, z, h in ((-20, -10, 21), (-19, -18, 17), (19, -19, 19), (21, -8, 14), (-9, -24, 16), (3, -25, 18), (12, -24, 15), (-20, 4, 11), (21, 5, 9), (-13, 9, 8)):
         if (x, z) in s.h: s.pine(x, z, h)
-    for i in range(-1, 2):
-        for k in range(-1, 2):
-            if i or k: b[-13 + i, s.y(-13, -9) + 3, -9 + k] = "stripped_birch_log[axis=%s]" % ("x" if k else "z")
-    for x, z, r in ((9, 9, 2.4), (-9, 11, 1.8), (12, 12, 1.4)): s.boulder(x, s.y(x, z), z, r)
-    for p in ((0, 6, 15), (-3, y + 4, -7), (3, y + 4, -7), (0, 9, 7), (10, y + 4, -4)): b[p] = "light[level=14]"
-    s.finish()
+    for x, z in ((-9, 7), (8, 11), (-16, -2)):
+        yy = s.y(x, z); tube(b, (x, yy, z), (x + 1, yy + 6, z - 1), .7, .4, (1.2, 0, 0), "dark_oak_wood")
+        for i in range(5):
+            a = i*GOLDEN; e = (x + 1 + 2.6*math.cos(a), yy + 6 + (i % 3), z - 1 + 2.6*math.sin(a)); tube(b, (x + 1, yy + 5, z - 1), e, .4, .4, (0, 0, 0), "dark_oak_wood")
+            for p in range(-2, 3):
+                for q in range(-1, 2):
+                    for t in range(-2, 3):
+                        if p*p + 2*q*q + t*t <= 4.5*rng.uniform(.5, 1.1): b.setdefault((round(e[0]) + p, round(e[1]) + q, round(e[2]) + t), "red_wool" if rng.random() < .12 else "cherry_leaves[persistent=true]")
+    for x, z, r_ in ((-12, 12, 2.2), (15, 11, 1.8)): s.boulder(x, s.y(x, z), z, r_)
+    for p in ((0, 7, 17), (-3, y + 5, -5), (3, y + 5, -5), (0, 8, 7), (0, 13, 2), (-12, y + 5, -3), (12, y + 5, -3), (0, y + 14, -2), (-9, 5, 15), (9, 5, 16), (-10, y + 14, -6), (10, y + 14, -6)): b.setdefault(p, "light[level=14]")
+    s.finish(lambda x, z: s.y(x, z) == T and abs(x) < 4 and z < -3)
 
 
 # ============================================================ 春：垂枝巨樱
@@ -281,97 +350,205 @@ def spring(b):
     s.finish(warm)
 
 
-# ============================================================ 归：末班车
+# ============================================================ 归：蒸汽机车拉着绿皮车厢
 def home(b):
+    Z = -7
     def H(x, z, n):
-        hill = 17*smooth((-7 - x)/8)*smooth((13 - z)/8)*smooth((22 + z)/6)*(.75 + .5*n(x, z, 7)); back = 5*smooth((-11 - z)/5)*(.5 + n(x, z, 5))
-        if x > -8 and -10 < z < 6: return 0
-        return max(hill, back) + (1.6*(n(x, z, 5) - .4) if z > 7 and abs(x) > 5 else 0)
-    s = Isle(b, 3, 25, H); rng = s.rng; n = s.n; Z = -5
-    # 高架：石拱一跨跨伸出去，最后一跨断在空中
-    end = lambda z: 37 + 5*n(z*2, 3, 2)
-    for x in range(14, 44):
-        for z in range(Z - 4, Z + 5):
-            if x > end(z): continue
-            u = (x - 14) % 11 - 5.5; arch = 3 + 7*(1 - math.sqrt(max(0, 1 - (u/4.6)**2))) if abs(u) < 4.6 else (19 if x < 32 else 9)
-            for k in range(0, int(arch)):
-                if (x, -k, z) not in b: b[x, -k, z] = ("stone_bricks", "stone_bricks", "mossy_stone_bricks", "cracked_stone_bricks")[int(3.99*n(x + k, z, 2))] if k != 2 else "polished_andesite"
-        for z in (Z - 4, Z + 4):
-            if x <= end(z): b[x, 1, z] = "stone_brick_wall"
-    for k, (x, y, z, r) in enumerate(((41, -5, -7, 1.5), (45, -2, -3, 1.2), (43, -10, -5, 1), (48, -6, -6, .8))): s.boulder(x, y, z, r, mat="stone_bricks", snow=False)
-    # 隧道口
-    for x in range(-24, -7):
+        hill = 21*smooth((-9 - x)/9)*smooth((9 - z)/9)*smooth((27 + z)/7)*(.75 + .5*n(x, z, 7)); back = 6*smooth((-14 - z)/5)*(.5 + n(x, z, 5))
+        if x > -10 and -14 < z < 14: return 0
+        return max(hill, back) + (1.6*(n(x, z, 5) - .4) if z > 8 and abs(x) > 6 else 0)
+    s = Isle(b, 3, 28, H); rng, n = s.rng, s.n
+    cyl = lambda x, cy, cz, r, mat, r0=-1: [b.__setitem__((x, cy + v, cz + w), mat) for v in range(-r - 1, r + 2) for w in range(-r - 1, r + 2) if r0 < math.hypot(v, w) <= r + .35]
+    # 石拱高架
+    end = lambda z: 45 + 5*n(z*2, 3, 2)
+    for x in range(15, 52):
         for z in range(Z - 5, Z + 6):
-            for y in range(1, 13):
-                r = math.hypot(z - Z, max(0, y - 6)*1.05)
-                if r <= 3.6: b[x, y, z] = "air"
-                elif r <= 4.9 and ((x, y, z) in b or x == -8): b[x, y, z] = "stone_bricks" if x < -9 else ("chiseled_stone_bricks" if z == Z else "polished_andesite" if (y + z) % 2 else "stone_bricks")
-    # 轨道
-    for x in range(-24, 44):
-        if x > end(Z) + 3: break
-        for z in range(Z - 2, Z + 3):
-            if (x, 0, z) in b: b[x, 0, z] = "gravel" if n(x, z, 1.5) > .35 else "andesite"
-        if x % 2 == 0:
-            for z in (Z - 2, Z - 1, Z, Z + 1, Z + 2): b[x, 0, z] = "spruce_planks"
-        elif (x, 0, Z) not in b: b[x, 0, Z] = "spruce_planks"
-        b[x, 1, Z] = "rail[shape=east_west]"
-    # 电车：后半截还在山里
-    A, B = -16, 14
+            if x > end(z): continue
+            u = (x - 15) % 12 - 6; arch = 3 + 8*(1 - math.sqrt(max(0, 1 - (u/4.8)**2))) if abs(u) < 4.8 else (22 if x < 38 else 11)
+            face = abs(z - Z) == 5
+            for k in range(0, int(arch)):
+                if (x, -k, z) in b: continue
+                ringstone = abs(u) < 5.6 and k >= int(arch) - 1
+                b[x, -k, z] = "polished_andesite" if k == 1 and face else "chiseled_stone_bricks" if ringstone and face else ("stone_bricks", "stone_bricks", "mossy_stone_bricks", "cracked_stone_bricks")[int(3.99*n(x + k, z, 2))]
+            if face: b[x, 1, z] = "stone_bricks" if x % 6 == 3 else "stone_brick_wall"; b.setdefault((x, 2, z), "lantern") if x % 12 == 3 else None
+    for x, y, z, r in ((52, -4, -9, 1.7), (56, -1, -5, 1.3), (54, -9, -7, 1.1), (60, -5, -8, .8)): s.boulder(x, y, z, r, mat="stone_bricks", snow=False)
+    # 隧道
+    for x in range(-28, -11):
+        for z in range(Z - 7, Z + 8):
+            for y in range(1, 17):
+                r = math.hypot(z - Z, max(0, y - 7)*1.0)
+                if r <= 4.7: b[x, y, z] = "air"
+                elif r <= 6.1 and ((x, y, z) in b or x == -12): b[x, y, z] = "stone_bricks" if x < -12 else "chiseled_stone_bricks" if z == Z else "polished_andesite" if (y + z) % 2 else "stone_bricks"
+    b[-12, 14, Z] = "gold_block"; b[-11, 14, Z] = "lantern[hanging=true]"; b[-11, 15, Z] = "stone_brick_slab[type=top]"
+    # 道床：双轨、枕木、道砟
+    for x in range(-28, 52):
+        if x > end(Z) + 2: break
+        for z in range(Z - 4, Z + 5):
+            if (x, 0, z) in b: b[x, 0, z] = "gravel" if n(x, z, 1.4) > .4 else "andesite" if n(x, z, 1.4) > .2 else "cobblestone"
+            b.pop((x, 1, z), None)
+        if x % 2 == 0: b.box((x, 0, Z - 4), (x, 0, Z + 4), "dark_oak_planks")
+        for z in (Z - 2, Z + 2): b[x, 1, z] = "polished_blackstone_slab[type=bottom]"; b.setdefault((x, 0, z), "dark_oak_planks")
+    # ---- 车轮：红辐条、白轮箍
+    def wheel(cx, r, side, red=True):
+        z = Z + side*3; cy = r + 1
+        for u in range(-r, r + 1):
+            for v in range(-r, r + 1):
+                d = math.hypot(u, v)
+                if d > r + .35: continue
+                m = "black_concrete" if red and abs(u) == 1 and abs(v) == 1 else "red_concrete" if red or d > .5 else "light_gray_concrete"
+                b[cx + u, cy + v, z] = m
+        b[cx, cy, z] = "light_gray_concrete"
+    # ---- 绿皮车厢：半截还在隧道里
+    A, B = -26, 2
     for x in range(A, B + 1):
-        end_ = x == B; body = "white_terracotta"
-        for z in range(Z - 2, Z + 3):
-            side = abs(z - Z) == 2
-            b[x, 2, z] = "polished_blackstone" if side and (x - A) % 9 in (2, 3, 6, 7) else "gray_concrete"
-            for y in range(3, 8):
-                if not (side or end_ or x == A): b[x, y, z] = "spruce_planks" if y == 3 else "air"; continue
-                m = "red_concrete" if y <= 4 else body
-                if side and y in (5, 6): m = "light_gray_concrete" if (x - A) % 4 == 0 else "yellow_stained_glass"
-                if side and y == 4: m = "red_terracotta"
-                if end_ and y in (5, 6): m = "yellow_stained_glass" if not side else body
-                if end_ and side: m = "red_concrete" if y <= 4 else body
+        for z in range(Z - 3, Z + 4):
+            side, cap = abs(z - Z) == 3, x in (A, B)
+            b[x, 3, z] = "polished_blackstone" if side else "spruce_planks"
+            for y in range(4, 10):
+                if not (side or cap): b[x, y, z] = "air"; continue
+                w = (x - A) % 4
+                m = "green_concrete" if y in (4, 5) else "green_terracotta"
+                if y == 5: m = "yellow_terracotta" if not cap else m
+                if y == 9: m = "yellow_concrete"
+                if side and y in (6, 7, 8): m = "green_concrete" if w == 0 else "yellow_stained_glass" if y < 8 else "yellow_stained_glass"
+                if side and y == 7 and w == 2 and (x//4) % 2: m = "red_stained_glass"                                     # 窗花
+                if cap and abs(z - Z) <= 1 and y < 9: m = "dark_oak_planks" if y < 7 else "yellow_stained_glass"
                 b[x, y, z] = m
-        for z, f in ((Z - 2, "south"), (Z + 2, "north")): b[x, 8, z] = f"stone_brick_stairs[facing={f}]"
-        b.box((x, 8, Z - 1), (x, 8, Z + 1), "light_gray_concrete")
-        if n(x, 9, 3) > .35 and x > -8:
-            for z in (Z - 1, Z, Z + 1): b[x, 9, z] = "snow[layers=%d]" % (1 + int(3*n(x, z, 2)))
-        if (x - A) % 3 == 0 and not end_: b[x, 7, Z] = "ochre_froglight"
-        if not end_ and x > A: b[x, 4, Z - 1] = "red_nether_brick_stairs[facing=north]"
-    for z in (Z - 1, Z + 1): b[B, 4, z] = "shroomlight"
-    b[B, 4, Z] = "red_terracotta"; b[B, 7, Z] = "ochre_froglight"; b[B + 1, 2, Z] = "polished_blackstone_slab[type=bottom]"
-    b.box((9, 4, Z + 2), (10, 6, Z + 2), "air")
-    b.box((-4, 4, Z + 2), (-3, 6, Z + 2), "air")
-    b.line((1, 9, Z), (3, 11, Z), "iron_chain[axis=y]"); b.line((5, 9, Z), (3, 11, Z), "iron_chain[axis=y]"); b.box((3, 11, Z - 1), (3, 11, Z + 1), "iron_chain[axis=z]")
-    b[0, 4, Z] = "barrel[facing=up]"; b[0, 5, Z] = "red_wool"; b[1, 4, Z] = "barrel[facing=up]"      # 带给家里的东西
-    # 接触网
-    for x in (-5, 8, 21, 33):
-        zz = Z - 4; b.box((x, 1, zz), (x, 13, zz), "dark_oak_log[axis=y]"); b.box((x, 12, zz), (x, 12, Z + 1), "dark_oak_fence"); b[x, 13, zz] = "snow[layers=2]"
-    for x in range(-8, 37): b.setdefault((x, 11 if abs((x + 5) % 13 - 6.5) > 3.6 else 11, Z), "iron_chain[axis=x]")
-    # 站台
-    b.box((-7, 1, Z + 4), (15, 1, Z + 10), "stone_bricks")
-    for x in range(-7, 16):
-        for z in range(Z + 4, Z + 11): b[x, 2, z] = "smooth_stone" if z != Z + 5 else "yellow_terracotta"
-        b[x, 2, Z + 3] = "smooth_stone_slab[type=top]"
-        for z in range(Z + 4, Z + 11): b[x, 0, z] = "stone_bricks"
-    for k in range(2): b.box((-2, 2 - k, Z + 11 + k), (2, 2 - k, Z + 11 + k), "stone_brick_stairs[facing=north]"); b.box((-2, 0, Z + 11 + k), (2, 1 - k, Z + 11 + k), "stone_bricks") if k == 0 else None
-    # 雨棚：一排红柱，瓦顶，长椅；灯下留了一个空位
-    for x in (-6, -1, 4):
-        b.box((x, 3, Z + 8), (x, 7, Z + 8), "stripped_mangrove_log[axis=y]"); b[x, 7, Z + 7] = b[x, 7, Z + 9] = "dark_oak_fence"; b[x, 7, Z + 6] = "dark_oak_fence"; b[x, 6, Z + 6] = "lantern[hanging=true]"
-    for z, y, f in ((Z + 5, 8, "south"), (Z + 6, 9, "south"), (Z + 10, 8, "north"), (Z + 9, 9, "north")): b.box((-8, y, z), (6, y, z), f"deepslate_tile_stairs[facing={f}]")
-    b.box((-8, 8, Z + 6), (6, 8, Z + 9), "dark_oak_planks"); b.box((-8, 9, Z + 7), (6, 9, Z + 8), "deepslate_tiles"); b.box((-8, 10, Z + 7), (6, 10, Z + 8), "deepslate_tile_slab[type=bottom]")
-    for x in range(-8, 7):
-        for z in (Z + 7, Z + 8):
-            if n(x, z, 3) > .4: b[x, 10, z] = "snow_block" if n(x, z, 2) > .7 else "deepslate_tile_slab[type=bottom]"
-    for x0 in (-5, 1): b.box((x0, 3, Z + 9), (x0 + 2, 3, Z + 9), "spruce_stairs[facing=south]")
-    b[4, 3, Z + 7] = "lantern"
-    for x in (-1, 0): b[x, 6, Z + 8] = "white_concrete"; b[x, 5, Z + 8] = "red_concrete"                  # 站名牌
-    s.path([(0, 21), (0, Z + 12)], 1.6)
-    for x, z, h in ((-17, 9, 11), (-12, 12, 8), (-20, 4, 12), (12, -15, 10), (3, -17, 12), (-3, -15, 8), (-18, -13, 9), (-15, 2, 8)):
+            q = abs(z - Z); b[x, 10, z] = "light_gray_concrete" if q < 3 else "stone_slab[type=bottom]"
+            if q < 2: b[x, 11, z] = "smooth_stone_slab[type=bottom]"
+            if q < 2 and x > -12 and n(x, z, 3) > .35: b[x, 11, z] = "snow[layers=%d]" % (3 + int(4*n(x, z, 2)))
+        if not (x - A) % 4 == 0 and A < x < B:
+            for z, f in ((Z - 2, "north"), (Z + 2, "south")): b[x, 4, z] = "green_wool" if (x - A) % 4 == 2 else f"spruce_stairs[facing={'west' if (x - A) % 4 == 1 else 'east'}]"
+        if (x - A) % 4 == 2 and x < B: b[x, 9, Z] = "ochre_froglight"; b[x, 5, Z - 2] = rng.choice(("red_carpet", "cake", "flower_pot")); b[x, 8, Z - 2] = "barrel[facing=south]"
+        if (x - A) % 7 == 3: b[x, 11, Z] = "polished_blackstone"
+    for x in (-23, -20, -4, -1):
+        for sd in (-1, 1): wheel(x, 1, sd, False)
+    b.box((-9, 4, Z + 3), (-8, 7, Z + 3), "air"); b.box((-9, 8, Z + 3), (-8, 8, Z + 3), "green_concrete"); b.box((-10, 2, Z + 3), (-10, 2, Z + 3), "polished_blackstone")
+    for x in (3,): b.box((x, 3, Z), (x, 3, Z), "polished_blackstone")
+    # ---- 煤水车
+    for x in range(4, 12):
+        for z in range(Z - 3, Z + 4):
+            side = abs(z - Z) == 3 or x in (4, 11)
+            for y in range(3, 9):
+                b[x, y, z] = ("red_concrete" if y == 3 else "gold_block" if y == 7 and side else "black_concrete") if side or y < 7 else "coal_block"
+            if not side: b[x, 8, z] = "coal_block"; b[x, 9, z] = "coal_block" if n(x, z, 1.7) > .45 else "air"
+    for x in (6, 9):
+        for sd in (-1, 1): wheel(x, 1, sd, False)
+    # ---- 机车
+    b.box((12, 3, Z - 2), (38, 4, Z + 2), "black_concrete"); b.box((12, 6, Z - 3), (38, 6, Z + 3), "polished_blackstone")
+    for z in (Z - 3, Z + 3): b.box((12, 6, z), (38, 6, z), "red_concrete")
+    for sd in (-1, 1):
+        for x in (17, 23, 29): wheel(x, 2, sd)
+        for x in (34, 38): wheel(x, 1, sd)
+        b.box((17, 3, Z + sd*4), (32, 3, Z + sd*4), "smooth_stone_slab[type=top]")                                                   # 连杆
+        b.box((31, 4, Z + sd*3), (35, 5, Z + sd*3), "black_concrete"); b.box((31, 5, Z + sd*4), (35, 5, Z + sd*4), "red_concrete"); b.box((32, 4, Z + sd*4), (34, 4, Z + sd*4), "polished_blackstone"); b[35, 4, Z + sd*4] = "gold_block"
+    for x in range(19, 40):                                                                                                    # 锅炉
+        m = "waxed_cut_copper" if x in (22, 33) else "black_concrete" if x > 35 else "black_concrete"
+        cyl(x, 10, Z, 3, m)
+    cyl(40, 10, Z, 2, "gray_concrete"); cyl(40, 10, Z, 3, "waxed_cut_copper", 2.35); cyl(41, 10, Z, 1, "red_concrete"); b[42, 10, Z] = "gold_block"     # 烟箱门与圆牌
+    b[38, 14, Z] = b[39, 14, Z] = "black_concrete"; b.box((40, 14, Z), (40, 15, Z), "black_concrete"); b[41, 15, Z] = "shroomlight"; b[41, 14, Z] = b[40, 16, Z] = "polished_blackstone_slab[type=bottom]"
+    for k in (-1, 1): b[40, 15, Z + k] = "gold_block"
+    cyl_v = lambda cx, y0, y1, r, mat: [b.__setitem__((cx + i, y, Z + k), mat) for y in range(y0, y1 + 1) for i in range(-r, r + 1) for k in range(-r, r + 1) if math.hypot(i, k) <= r + .3]
+    cyl_v(36, 14, 17, 1, "black_concrete"); cyl_v(36, 18, 18, 1, "gold_block"); cyl_v(36, 19, 19, 1, "black_concrete"); b[36, 19, Z] = "campfire[signal_fire=true,lit=true]"; b[36, 18, Z] = "hay_block"
+    cyl_v(31, 14, 15, 1, "waxed_cut_copper"); b[31, 16, Z] = "gold_block"; cyl_v(26, 14, 15, 1, "waxed_cut_copper"); b[26, 16, Z] = "gold_block"; b[23, 14, Z] = "gold_block"; b[23, 15, Z] = "lightning_rod[facing=up]"
+    for sd in (-1, 1):                                                                                                         # 扶手与前灯
+        for x in range(20, 39): b.setdefault((x, 11, Z + sd*4), "iron_chain[axis=x]") if x % 6 else b.__setitem__((x, 11, Z + sd*4), "gold_block")
+        b[40, 7, Z + sd*2] = "ochre_froglight"; b[39, 7, Z + sd*2] = "black_concrete"
+    b.box((39, 3, Z - 3), (40, 5, Z + 3), "red_concrete"); b.box((40, 5, Z - 3), (40, 5, Z + 3), "gold_block")
+    for k in range(4):                                                                                                         # 排障器：V 字形，底下最尖
+        for q in range(-4, 5):
+            reach = round((4 - k)*(1 - abs(q)/5.5)); y = 1 + k
+            for x in range(41, 41 + reach): b[x, y, Z + q] = "red_concrete" if q % 2 == 0 else "red_nether_bricks"
+            if reach: b[41 + reach, y, Z + q] = "red_nether_brick_stairs[facing=west]"
+    for x in range(12, 19):                                                                                                    # 司机室
+        for z in range(Z - 4, Z + 5):
+            side, cap = abs(z - Z) == 4, x == 18
+            for y in range(6, 14):
+                if side or cap: b[x, y, z] = "black_concrete" if y < 9 or y == 13 or x in (12, 18) or (cap and abs(z - Z) in (0, 4)) else "yellow_stained_glass"
+                elif y > 6: b[x, y, z] = "air"
+            if side: b[x, 9, z] = "gold_block"
+            q = abs(z - Z); b[x, 14 + (q < 3), z] = "green_concrete" if q < 3 else "green_terracotta"; b[x, 14, z] = "green_concrete"
+    b.box((11, 14, Z - 4), (11, 14, Z + 4), "green_terracotta"); b[15, 13, Z] = "shroomlight"; b[17, 8, Z] = "shroomlight"; b[17, 7, Z] = "furnace[facing=west,lit=true]"
+    b.box((17, 9, Z - 4), (17, 9, Z - 4), "gold_block")
+    # ---- 站台
+    P0, P1 = Z + 5, Z + 11
+    for x in range(-11, 15):
+        for z in range(P0, P1 + 1):
+            for k in range(0, 3): b[x, k, z] = "stone_bricks" if z == P0 or n(x, k, 2) < .7 else "mossy_stone_bricks"
+            b[x, 3, z] = "yellow_terracotta" if z == P0 + 1 else "smooth_stone" if z == P0 else "polished_andesite" if (x//2 + z//2) % 2 else "stone_bricks"
+        b[x, 3, P0 - 1] = "smooth_stone_slab[type=top]" if x < 4 else b.get((x, 3, P0 - 1), "air")
+    # 雨棚：铸铁柱、瓦顶、成排的红灯笼
+    for x in (-9, -4, 1):
+        b.box((x, 4, P0 + 3), (x, 9, P0 + 3), "dark_oak_log[axis=y]"); b[x, 4, P0 + 3] = "gold_block"
+        for k in (1, 2): b[x, 9, P0 + 3 - k] = b[x, 9, P0 + 3 + k] = "dark_oak_fence"; b[x, 8, P0 + 3 - 1] = b[x, 8, P0 + 4] = "dark_oak_fence"
+    for x in range(-11, 4):
+        for z in range(P0, P1 + 1):
+            q = abs(z - (P0 + 3)); b[x, 11 - q//2, z] = "deepslate_tiles"
+            if q % 2 == 0 and q: b[x, 11 - q//2, z] = f"deepslate_tile_stairs[facing={'south' if z < P0 + 3 else 'north'}]"
+            if n(x, z, 3.2) > .5: b.setdefault((x, 12 - q//2, z), "snow[layers=%d]" % (1 + int(3*n(x, z, 2)))) if q % 2 or q == 0 else None
+        if x % 3 == 0: b[x, 8, P0 + 1] = "red_wool"; b[x, 9, P0 + 1] = "iron_chain[axis=y]"; b[x, 7, P0 + 1] = "lantern[hanging=true]"
+    for x in (-7, -2): b.box((x, 4, P0 + 4), (x + 2, 4, P0 + 4), "spruce_stairs[facing=south]"); b.box((x, 4, P0 + 2), (x + 2, 4, P0 + 2), "spruce_stairs[facing=north]")
+    # 行李小山：过年回家谁不是大包小包
+    for (x, z), pile in {(5, P0 + 4): ("barrel[facing=up]", "red_wool", "brown_wool"), (6, P0 + 4): ("brown_wool", "chest[facing=west]"), (5, P0 + 5): ("hay_block", "barrel[facing=south]"), (6, P0 + 5): ("red_wool",), (7, P0 + 5): ("barrel[facing=up]",), (-1, P0 + 5): ("chest[facing=north]",)}.items():
+        for k, m in enumerate(pile): b[x, 4 + k, z] = m
+    for x in (9, 13): b.box((x, 4, P0 + 3), (x, 8, P0 + 3), "dark_oak_fence"); b[x, 4, P0 + 3] = "polished_blackstone"; b.box((x - 1, 9, P0 + 3), (x + 1, 9, P0 + 3), "dark_oak_slab[type=bottom]"); b[x - 1, 8, P0 + 3] = b[x + 1, 8, P0 + 3] = "lantern[hanging=true]"
+    # ---- 站房：青砖红柱，中间是检票的门洞，山墙上一口钟
+    X0, X1, Z0, Z1 = -9, 5, P1 + 1, P1 + 7; c = -2
+    for x in range(X0, X1 + 1):
+        for z in range(Z0, Z1 + 1):
+            for k in range(0, 4): b[x, k, z] = "stone_bricks"
+            b[x, 3, z] = "polished_andesite" if (x + z) % 2 else "smooth_stone"
+            e = x in (X0, X1) or z in (Z0, Z1); pil = (x in (X0, X1) and z in (Z0, Z1)) or (z in (Z0, Z1) and x in (c - 3, c + 3))
+            for y in range(4, 11):
+                if not e: b[x, y, z] = "air"; continue
+                m = "red_concrete" if pil else "polished_andesite" if y == 4 else "gold_block" if y == 10 and (x + z) % 3 == 0 else "red_nether_bricks" if y == 10 else "bricks" if n(x + z, y, 2) < .7 else "stone_bricks"
+                if not pil and y in (6, 7, 8) and ((z in (Z0, Z1) and x in (X0 + 2, X0 + 3, X1 - 2, X1 - 3)) or (x in (X0, X1) and Z0 + 2 <= z <= Z1 - 2)): m = "yellow_stained_glass"
+                b[x, y, z] = m
+    for z in (Z0, Z1):
+        for x in range(c - 2, c + 3):
+            for y in range(4, 9):
+                if math.hypot(x - c, max(0, y - 6)) <= 2.3: b[x, y, z] = "air"
+                else: b[x, y, z] = "chiseled_stone_bricks"
+    for x in (c - 5, c + 5): b[x, 9, Z0 + 3] = "shroomlight"
+    b[c, 9, Z0 + 3] = "lantern[hanging=true]"; b[c - 1, 4, Z0 + 3] = b[c + 1, 4, Z0 + 3] = "iron_bars"; b[c - 5, 4, Z0 + 3] = "red_wool"; b.box((X0 + 1, 4, Z0 + 1), (X0 + 1, 4, Z1 - 1), "spruce_stairs[facing=west]")
+    b.box((X1 - 1, 4, Z0 + 2), (X1 - 1, 6, Z1 - 2), "bookshelf")
+    sn = lambda x, z: max(0, n(x + 7, z, 3.4) - .4)*1.6
+    r = xieshan(b, c, 11, (Z0 + Z1)//2, 7, 3, 3, 7, "deepslate_tiles", "polished_blackstone_bricks", rise=.6, lift=2.4, snow=sn)
+    for u in range(-3, 4):                                                                                                     # 钟楼小山墙
+        for v in range(0, 8):
+            z = Z1 + 1
+            if abs(u) <= 3 - max(0, v - 4): b.box((c + u, 11 + v, z - 3), (c + u, 11 + v, z), "bricks" if abs(u) < 3 - max(0, v - 4) else "red_concrete")
+            d = math.hypot(u, v - 3)
+            if d <= 2.3: b[c + u, 11 + v, z + 1] = "white_concrete" if d < 1.6 else "gold_block"
+    b[c, 14, Z1 + 2] = b[c, 15, Z1 + 2] = b[c - 1, 14, Z1 + 2] = "black_concrete"; b[c, 19, Z1 - 1] = "gold_block"; b[c, 14, Z1 + 4] = "light[level=12]"
+    for x in (c - 3, c + 3): b[x, 9, Z1 + 1] = "red_wool"; b[x, 8, Z1 + 1] = "shroomlight"; b[x, 7, Z1 + 1] = "red_wool"; b[x, 6, Z1 + 1] = "gold_block"
+    for k in range(4):                                                                                                         # 站房前的台阶
+        z = Z1 + 1 + k
+        for x in range(c - 2, c + 3):
+            b.box((x, 0, z), (x, 3 - k, z), "stone_bricks"); b[x, 3 - k, z] = "stone_brick_stairs[facing=north]"
+    s.path([(0, 21), (c, 17)], 1.6)
+    # ---- 水塔、臂板信号机、沿线的电杆
+    wx, wz = 9, Z - 11
+    for i in (-2, 2):
+        for k in (-2, 2): b.box((wx + i, 0, wz + k), (wx + i, 8, wz + k), "dark_oak_log[axis=y]")
+    for q in (3, 6): b.box((wx - 2, q, wz - 2), (wx + 2, q, wz - 2), "dark_oak_fence"); b.box((wx - 2, q, wz + 2), (wx + 2, q, wz + 2), "dark_oak_fence")
+    for y in range(9, 15): b.cylinder((wx, y, wz), 3, 1, "waxed_exposed_cut_copper" if y in (9, 12) else "spruce_planks")
+    for k in range(4): b.cylinder((wx, 15 + k, wz), max(0, 4 - k - (k > 2)), 1, "deepslate_tiles")
+    b[wx, 19, wz] = "gold_block"; b.line((wx, 11, wz + 3), (wx, 11, wz + 9), "waxed_cut_copper"); b.box((wx, 10, wz + 9), (wx, 10, wz + 9), "iron_chain[axis=y]"); b[wx, 5, wz] = "lantern"
+    b.box((18, 1, Z + 5), (18, 12, Z + 5), "dark_oak_log[axis=y]"); b.box((19, 11, Z + 5), (21, 11, Z + 5), "red_concrete"); b[22, 11, Z + 5] = "white_concrete"; b[18, 10, Z + 5] = "verdant_froglight"; b[18, 13, Z + 5] = "gold_block"
+    pole = [x for x in (-6, 8, 22, 34, 46)]
+    for x in pole:
+        z = Z - 5; b.box((x, 1, z), (x, 14, z), "spruce_log")
+        for y in (11, 13): b.box((x, y, z - 2), (x, y, z + 2), "spruce_fence"); b[x, y, z] = "spruce_log"
+    for x0, x1 in zip(pole, pole[1:]):
+        for x in range(x0, x1 + 1):
+            f = (x - x0)/(x1 - x0); sag = round(5*f*(1 - f))
+            for zz in (Z - 7, Z - 3): b.setdefault((x, 14 - sag, zz), "iron_chain[axis=x]")
+    for x, z, h in ((-19, 8, 14), (-14, 12, 10), (-23, 1, 13), (17, -19, 12), (2, -22, 15), (-5, -19, 11), (-20, -17, 12), (19, -15, 9), (-15, 17, 7), (-24, -7, 9)):
         if (x, z) in s.h: s.pine(x, z, h)
-    for x in (9, 14):                                                     # 站台灯
-        b.box((x, 3, Z + 9), (x, 7, Z + 9), "dark_oak_fence"); b[x, 8, Z + 9] = b[x, 8, Z + 8] = "dark_oak_planks"; b[x, 7, Z + 8] = "lantern[hanging=true]"
-    for x in (-3, 4, 11): b[x, 6, Z + 5] = "light[level=13]"
-    b[B + 4, 5, Z] = b[B + 9, 4, Z] = "light[level=14]"; b[-6, 6, Z + 1] = "light[level=11]"
-    for x, z, r in ((8, 13, 1.7), (-8, 14, 2)): s.boulder(x, s.y(x, z), z, r)
+    for x in (-8, -3, 3, 8, 13): b[x, 7, P0 + 2] = "light[level=12]"
+    for p in ((20, 5, Z + 6), (30, 5, Z + 6), (38, 8, Z + 6), (45, 10, Z), (30, 16, Z + 3), (24, 15, Z - 5), (8, 11, Z + 5), (-11, 9, Z), (c, 6, Z1 + 4)): b.setdefault(p, "light[level=14]")
+    for x, z, r_ in ((14, 14, 1.9), (-10, 18, 1.8)): s.boulder(x, s.y(x, z), z, r_)
     s.finish()
 
 
@@ -470,16 +647,16 @@ def clock(b):
         f = ("east" if math.sin(a) > 0 else "west") if abs(math.sin(a)) > abs(math.cos(a)) else ("north" if math.cos(a) > 0 else "south")
         b.setdefault((round(x), round(y), round(z)), f"end_rod[facing={f}]")
     # 半埋的齿轮
-    def gear(cx, cy, z, r, teeth, slope):
-        for u in range(-r - 3, r + 4):
-            for v in range(-r - 3, r + 4):
+    def gear(cx, cy, z, r, teeth):
+        for u in range(-r - 2, r + 3):
+            for v in range(-r - 2, r + 3):
                 d = math.hypot(u, v); a = math.atan2(v, u)
-                rim = r - 1.7 < d <= r + .2; hub = d < 1.9; tooth = r < d <= r + 2.2 and math.cos(teeth*a) > .15; spoke = d < r and min(abs(u), abs(v)) < .8
-                if (rim or hub or tooth or spoke) and not d < .6:
-                    for w in (0, 1): b[cx + u, cy + v, round(z + w - u*slope)] = "waxed_exposed_cut_copper" if rim or tooth else "waxed_copper_block"
-    gear(-15, 6, 4, 8, 10, .3); gear(15, 3, 6, 5, 8, -.35)
+                tooth = r < d <= r + 2.1 and math.cos(teeth*a) > 0; rim = r - 2 < d <= r + .3; hub = 1 < d < 2.5; spoke = 1 < d < r and abs(math.sin(a*3)) < 1.1/max(d, 1)
+                if tooth or rim or hub or spoke:
+                    for w in (0, 1): b[cx + u, cy + v, z + w] = "gold_block" if hub else "waxed_cut_copper" if rim or tooth else "waxed_copper_block"
+    gear(-16, 7, 2, 7, 10); gear(-7, 3, 9, 3, 6); gear(16, 5, 3, 5, 8)
     s.path([(0, 21), (0, 8)], 1.8)
-    for x, z in ((-4, 12), (4, 12), (-9, 4), (9, 4)): lantern_post(b, x, s.y(x, z), z)
+    for x, z in ((-3, 13), (4, 12), (9, 4)): lantern_post(b, x, s.y(x, z), z)
     for x, z, r in ((17, -8, 2.2), (-18, -8, 2.8), (11, -19, 2)): s.boulder(x, s.y(x, z), z, r)
     for p in ((-9, 8, 5), (9, 8, 5), (0, 9, 5), (-10, 14, -14), (12, 14, -14)): b[p] = "light[level=14]"
     s.finish()

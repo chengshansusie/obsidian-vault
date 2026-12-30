@@ -7,7 +7,7 @@ from PIL import Image
 from town import props
 
 GLOW = {"soul_lantern": (.3, .75, .85), "redstone_lamp": (1, .7, .4), "red_candle": (1, .6, .25), "shroomlight": (1, .55, .22), "ochre_froglight": (1, .8, .42), "pearlescent_froglight": (1, .6, .85), "verdant_froglight": (.6, 1, .6),
-        "sea_lantern": (.7, .92, 1), "lantern": (1, .62, .25), "campfire": (1, .5, .2), "end_rod": (1, .92, .8)}
+        "sea_lantern": (.7, .92, 1), "lantern": (1, .62, .25), "campfire": (1, .5, .2), "furnace": (.8, .4, .15), "end_rod": (1, .92, .8)}
 
 
 def load(tex, name):
@@ -229,8 +229,16 @@ VIEWS = {"hero": ((14, 92, 122), (0, 128, -10), 80), "aerial": ((190, 235, 235),
 
 import islands
 for _i, _s in enumerate(islands.SPEC):       # 每座岛一个近景机位 i1..i6
-    _c = islands.center(_i); _x, _z = islands.turn(*((24, 44), (-16, 54), (42, 22), (-22, 50), (16, 50), (12, 48))[_i], _s[3])
-    VIEWS[f"i{_i + 1}"] = ((_c[0] + _x, _c[1] + (22, 14, 16, 20, 18, 18)[_i], _c[2] + _z), (_c[0], _c[1] + (4, 13, 1, 26, 19, 10)[_i], _c[2]), (58, 64, 64, 78, 68, 60)[_i])
+    _c = islands.center(_i); _x, _z = islands.turn(*((26, 48), (-16, 54), (54, 34), (-22, 50), (16, 50), (12, 48))[_i], _s[3])
+    VIEWS[f"i{_i + 1}"] = ((_c[0] + _x, _c[1] + (24, 14, 16, 20, 18, 18)[_i], _c[2] + _z), (_c[0], _c[1] + (9, 13, 4, 26, 19, 10)[_i], _c[2]), (58, 64, 64, 78, 68, 60)[_i])
+
+def local(i, e, t, f):                          # 以某座岛的局部坐标摆机位
+    c = islands.center(i); q_ = islands.SPEC[i][3]; g = lambda p: (c[0] + islands.turn(p[0], p[2], q_)[0], c[1] + p[1], c[2] + islands.turn(p[0], p[2], q_)[1])
+    return g(e), g(t), f
+
+
+VIEWS.update({"train": local(2, (47, 12, 22), (18, 7, -6), 62), "train2": local(2, (62, 5, 9), (28, 8, -6), 55), "station": local(2, (-1, 9, 40), (0, 8, 0), 72),
+              "shrine": local(0, (15, 25, 24), (0, 19, -12), 66), "shrine2": local(0, (-7, 21, -1), (3, 20, -14), 88), "platform": local(2, (11, 7, 1), (-12, 7, -4), 85)})
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(); p.add_argument("npz"); p.add_argument("tex", type=Path); p.add_argument("out", type=Path)
