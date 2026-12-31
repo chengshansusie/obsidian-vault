@@ -127,13 +127,24 @@ def house():
     return b
 
 
-def displays():
+def displays(items, base=BASE):
     """小物件用 item_display 摆出来，不能捡，也不占格子。"""
     out = []
-    for it, x, y, z, yaw, flat, s, comp in ITEMS:
+    for it, x, y, z, yaw, flat, s, comp in items:
         q = "[-0.7071f,0f,0f,0.7071f]" if flat else "[0f,0f,0f,1f]"; c = ",components:{\"minecraft:dyed_color\":12589338}" if comp == "red" else ""
-        out.append(f'summon minecraft:item_display {x:.2f} {y + BASE:.3f} {z:.2f} {{Tags:[cottage],Rotation:[{yaw}f,0f],item:{{id:"minecraft:{it}",count:1{c}}},'
+        out.append(f'summon minecraft:item_display {x:.2f} {y + base:.3f} {z:.2f} {{Tags:[cottage],Rotation:[{yaw}f,0f],item:{{id:"minecraft:{it}",count:1{c}}},'
                    f"transformation:{{translation:[0f,0f,0f],left_rotation:{q},right_rotation:[0f,0f,0f,1f],scale:[{s}f,{s}f,{s}f]}}}}")
+    return out
+
+
+def entities(folder):
+    """存档里真正存下的实体。"""
+    out = []
+    for f in sorted(folder.glob("*.mca")):
+        raw = f.read_bytes()
+        for i in range(1024 if raw else 0):
+            loc = int.from_bytes(raw[i*4:i*4+3], "big")*4096
+            if loc: n = int.from_bytes(raw[loc:loc+4], "big"); out += nbt(zlib.decompress(raw[loc+5:loc+4+n]))["Entities"]
     return out
 
 
@@ -160,21 +171,28 @@ def readback(region):
     return out
 
 
-def main():
-    p = argparse.ArgumentParser(); p.add_argument("--java", default="java"); p.add_argument("--accept-eula", action="store_true"); p.add_argument("--jar", type=Path, default=HERE/"build/server/server.jar"); p.add_argument("--out", type=Path, default=HERE/"build/cottage")
-    q = p.parse_args(); b = {k: v for k, v in house().items()}; pal = ["air"] + sorted({v for v in b.values() if v != "air"}); O = 20
-    rep = json.loads((HERE/"blocks.json").read_text())
+def plain(v):
+    """NBT -> 能写进 JSON 的普通类型。"""
+    return {k: plain(i) for k, i in v.items()} if isinstance(v, dict) else [plain(i) for i in v] if isinstance(v, (list, np.ndarray)) else v.item() if isinstance(v, np.generic) else list(v) if isinstance(v, bytes) else v
+
+
+def bake(q, name, b, items, spawn, setup=(), check=(), final=(), files=None, O=20, height=20):
+    """方块 b、小物件 items、附加命令 setup -> 官方服务端 -> 核对过的存档。files 是要留在存档里的数据包文件。"""
+    pal = ["air"] + sorted({v for v in b.values() if v != "air"}); rep = json.loads((HERE/"blocks.json").read_text())
     for s in pal[1:]:
-        n, pr = props(s); e = rep["minecraft:" + n].get("properties", {}); bad = {k: v for k, v in pr.items() if v not in e.get(k, [])}
+        n, pr = props(s)
+        if "minecraft:" + n not in rep: raise SystemExit(f"没有这种方块: {n}")
+        e = rep["minecraft:" + n].get("properties", {}); bad = {k: v for k, v in pr.items() if v not in e.get(k, [])}
         if bad: raise SystemExit(f"不认识: {s} {bad}")
-    a = np.zeros((40, 20, 40), np.uint16)
+    a = np.zeros((2*O, height, 2*O), np.uint16)
     for (x, y, z), s in b.items(): a[x + O, y, z + O] = pal.index(s)
-    print(f"{np.count_nonzero(a):,} 块, {len(pal) - 1} 种状态, 小物件 {len(ITEMS)} 件")
+    print(f"{np.count_nonzero(a):,} 块, {len(pal) - 1} 种状态, 小物件 {len(items)} 件")
     if not q.accept_eula: raise SystemExit("要运行官方服务端：同意 https://aka.ms/MinecraftEULA 后加 --accept-eula")
-    W = q.out/"server"; shutil.rmtree(q.out, ignore_errors=True); fn = W/"world/datapacks/cottage/data/cottage"; (fn/"structure").mkdir(parents=True); (fn/"function").mkdir()
-    (fn.parent.parent/"pack.mcmeta").write_text(json.dumps({"pack": {"description": "cottage", "min_format": [101, 1], "max_format": [101, 1]}}))
+    W = q.out/"server"; shutil.rmtree(q.out, ignore_errors=True); D = W/"world/datapacks/home/data"; fn = D/"cottage"; (fn/"structure").mkdir(parents=True); (fn/"function").mkdir()
+    (D.parent/"pack.mcmeta").write_text(json.dumps({"pack": {"description": name, "min_format": [101, 1], "max_format": [101, 1]}}))
+    for p, t in (files or {}).items(): (D/p).parent.mkdir(parents=True, exist_ok=True); (D/p).write_text(t)
     (fn/"structure/house.nbt").write_bytes(structure(a, pal)); pl = f"place template cottage:house {-O} {BASE} {-O}"
-    (fn/"function/build.mcfunction").write_text("\n".join([pl, pl] + displays()) + "\n")
+    (fn/"function/build.mcfunction").write_text("\n".join([pl, pl, *setup] + displays(items)) + "\n")
     (W/"eula.txt").write_text("eula=true"); (W/"server.properties").write_text(PROPS); log = W/"log.txt"
     s = subprocess.Popen([q.java, "-Xmx3G", "-jar", q.jar.resolve(), "nogui"], cwd=W, stdin=subprocess.PIPE, stdout=log.open("w"), stderr=subprocess.STDOUT, text=True)
     def cmd(*c): s.stdin.write("\n".join(c) + "\n"); s.stdin.flush()
@@ -184,21 +202,29 @@ def main():
             if s.poll() is not None or time.time() > end: s.kill(); raise SystemExit(f"等不到 {rx}，看 {log}")
             time.sleep(.2)
     wait(r"Done \(", 120)
-    cmd("gamerule random_tick_speed 0", "gamerule advance_time false", "gamerule advance_weather false", "gamerule spawn_mobs false", "gamerule fire_spread_radius_around_player 0", "gamerule respawn_radius 0", "time set 18000", "setworldspawn 2 64 17 180 0",
+    cmd("gamerule random_tick_speed 0", "gamerule advance_time false", "gamerule advance_weather false", "gamerule spawn_mobs false", "gamerule fire_spread_radius_around_player 0", "gamerule respawn_radius 0", "time set 18000", f"setworldspawn {spawn}",
         "forceload add -32 -32 31 31"); time.sleep(3)
     cmd("function cottage:build", "say PLACED"); wait("PLACED", 60); time.sleep(1.5)
-    cmd("execute store result score #n t if entity @e[tag=cottage]", "scoreboard objectives add t dummy", "execute store result score #n t if entity @e[tag=cottage]", "scoreboard players get #n t", "forceload remove all", 'datapack disable "file/cottage"', "save-all flush"); wait("Saved the game", 60); cmd("stop"); s.wait(60)
-    t = log.read_text(errors="replace"); print("小物件落位:", re.findall(r"#n has (\d+)", t)[-1:], "/", len(ITEMS)); print("异常:", [l for l in t.splitlines() if re.search(r"ERROR|HERE\]|Failed|Couldn't|Incorrect", l) and "objective 't'" not in l][:5] or "无")
-    got = readback(W/"world/dimensions/minecraft/overworld/region"); bad = {}
+    cmd("scoreboard objectives add t dummy", "execute store result score #n t if entity @e[tag=cottage]", "scoreboard players get #n t", *check, "say CHECKED"); wait("CHECKED", 30)
+    cmd(*final, "scoreboard objectives remove t", "forceload remove all", *([] if files else ['datapack disable "file/home"']), "save-all flush"); wait("Saved the game", 60); cmd("stop"); s.wait(60)
+    t = log.read_text(errors="replace"); print("小物件落位:", re.findall(r"#n has (\d+)", t)[-1:], "/", len(items)); print("异常:", [l for l in t.splitlines() if re.search(r"ERROR|HERE\]|Failed|Couldn't|Incorrect|No entity|Unknown|Found no", l)][:8] or "无")
+    dim = W/"world/dimensions/minecraft/overworld"; got = readback(dim/"region"); bad = {}
     for k, v in b.items():
         n, pr = props(v); g = got.get(k, ("air", {}))
-        if g[0] != n or any(g[1].get(i) != j for i, j in pr.items()): bad.setdefault(f"{v} -> {g[0]}", []).append(k)
+        if g[0] != n or any(g[1].get(i) != j for i, j in pr.items()): bad.setdefault(f"{v} -> {g[0]} {({i: g[1].get(i) for i in pr})}", []).append(k)
     print(f"回读核对 {len(b):,} 格，不一致 {sum(map(len, bad.values()))}"); [print("  ", k, v[:6]) for k, v in bad.items()]
-    (q.out/"scene.json").write_text(json.dumps({"blocks": [[*k, *v] for k, v in got.items() if abs(k[0]) <= 23 and abs(k[2]) <= 23 and -1 <= k[1] < 22], "items": ITEMS}))
+    E = [plain(e) for e in entities(dim/"entities") if e["id"] != "minecraft:item_display"]
+    (q.out/"scene.json").write_text(json.dumps({"blocks": [[*k, *v] for k, v in got.items() if -24 <= min(k[0], k[2]) and max(k[0], k[2]) < 24 and -1 <= k[1] < 24], "items": items, "ents": E, "base": BASE}))
     import nbtlib
-    w = W/"world"; shutil.rmtree(w/"datapacks/cottage"); (w/"session.lock").unlink(missing_ok=True); (w/"level.dat_old").unlink(missing_ok=True)
-    f = nbtlib.load(w/"level.dat"); f["Data"]["LevelName"] = nbtlib.String("归春乡 小屋"); f["Data"]["allowCommands"] = nbtlib.Byte(1); f["Data"]["GameType"] = nbtlib.Int(1); f.save()
-    shutil.copytree(w, q.out/"存档/小屋"); print(shutil.make_archive(str(q.out/"小屋-26.1.2"), "zip", q.out/"存档"))
+    w = W/"world"; shutil.rmtree(w/"datapacks/home/data/cottage"); (w/"session.lock").unlink(missing_ok=True); (w/"level.dat_old").unlink(missing_ok=True)
+    if not files: shutil.rmtree(w/"datapacks/home")
+    f = nbtlib.load(w/"level.dat"); f["Data"]["LevelName"] = nbtlib.String("归春乡 " + name); f["Data"]["allowCommands"] = nbtlib.Byte(1); f["Data"]["GameType"] = nbtlib.Int(1); f.save()
+    shutil.copytree(w, q.out/"存档"/name); print(shutil.make_archive(str(q.out/f"{name}-26.1.2"), "zip", q.out/"存档")); return t, E
 
 
-if __name__ == "__main__": main()
+def args(out):
+    p = argparse.ArgumentParser(); p.add_argument("--java", default="java"); p.add_argument("--accept-eula", action="store_true"); p.add_argument("--jar", type=Path, default=HERE/"build/server/server.jar"); p.add_argument("--out", type=Path, default=HERE/"build"/out)
+    return p.parse_args()
+
+
+if __name__ == "__main__": bake(args("cottage"), "小屋", dict(house()), ITEMS, "2 64 17 180 0")
